@@ -38,7 +38,7 @@ static int drops(const char* key, const char* shipped, int user_version) {
 	if (i < 0 || i >= CFG_STALE_MAX) return 0;
 	memset(cfg_stale_shipped, 0, sizeof(cfg_stale_shipped));
 	if (shipped) snprintf(cfg_stale_shipped[i], sizeof(cfg_stale_shipped[i]), "%s", shipped);
-	return Config_shouldDropStale(i, user_version);
+	return Config_shouldDropStale(i, user_version, "Aspect");
 }
 
 int main(void) {
@@ -133,6 +133,15 @@ int main(void) {
 	char gbc_resaved[] = "minarch_cfg_version = 1\nminarch_screen_scaling = Aspect\n";
 	ck(!drops("minarch_screen_scaling", "Native", version_of(gbc_resaved)),
 	   "re-saved card: a deliberate Aspect choice now sticks");
+
+	char pico_default[] = "bind A Button = B:A\nbind B Button = A:B\n";
+	char pico_old[] = "minarch_cfg_version = 2\nbind A Button = A\nbind B Button = B\n";
+	char pico_custom[] = "bind A Button = Y\nbind B Button = B\n";
+	char pico_current[] = "minarch_cfg_version = 3\nbind A Button = A\nbind B Button = B\n";
+	ck(Config_hasOldPico8Bindings(pico_default, pico_old), "PICO-8 migrates the old default pair");
+	ck(!Config_hasOldPico8Bindings(pico_default, pico_custom), "PICO-8 keeps a custom pair");
+	ck(!Config_hasOldPico8Bindings(pico_default, pico_current), "PICO-8 keeps a pair saved at v3");
+	ck(!Config_hasOldPico8Bindings(pico_old, pico_old), "PICO-8 migration requires the new shipped pair");
 
 	printf("\n=== cfg migration: %s ===\n", failures ? "FAILURES" : "ALL PASS");
 	return failures ? 1 : 0;

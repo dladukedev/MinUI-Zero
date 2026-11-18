@@ -9,8 +9,10 @@
 CARD="$SDCARD_PATH"
 SHARED="$SHARED_USERDATA_PATH"
 NO_RECENTS="$CARD/no-recents"
-NO_FAVORITES="$CARD/no-favorites"
+NO_LISTS="$CARD/no-lists"
+LOCK_LISTS="$CARD/lock-lists"
 FOCUS="$CARD/focus"
+FOCUS_LIST="$CARD/focus-list.txt"
 HIDE_TOOLS="$CARD/hide-tools"
 NO_HINTS="$CARD/no-hints"
 DEEP_SLEEP_OFF="$SHARED/disable-deep-sleep"
@@ -75,13 +77,18 @@ wifi_on() {
 while :; do
 	set --
 	set -- "$@" recents   "Recents"   "On|Off" "$(flag_off "$NO_RECENTS")"   "On: Recently Played on the main menu.\nOff: hidden, and plays are not recorded."
-	# Favorites and Focus are ONE row with three values (Dan, 2026-09-16: two rows made Focus depend
-	# on Favorites in a way the user had to manage). Focus with nothing favorited just waits: the
-	# launcher shows the normal menu until the first favorite exists.
-	if has_flag "$NO_FAVORITES"; then FAV=Off; elif has_flag "$FOCUS"; then FAV=Focus; else FAV=On; fi
-	set -- "$@" favorites "Favorites" "Off|On|Focus" "$FAV" "Y in a game's menu makes it a favorite.\nOn: Favorites appears on the main menu.\nFocus: the main menu is only your favorites."
-	if has_flag "$HIDE_TOOLS"; then TOOLS=Hidden; else TOOLS=Shown; fi
-	set -- "$@" tools "Tools" "Shown|Hidden" "$TOOLS" "Hidden: SELECT + START at the main menu\nstill opens Tools."
+	set -- "$@" lists "Lists" "On|Off" "$(flag_off "$NO_LISTS")" "Show Favorites and named lists on the main menu."
+	if has_flag "$LOCK_LISTS"; then LIST_LOCK=Locked; else LIST_LOCK=Unlocked; fi
+	set -- "$@" lists_lock "Lists Lock" "Unlocked|Locked" "$LIST_LOCK" "Locked: disable the Y shortcut for editing lists."
+	if has_flag "$FOCUS"; then FOCUS_ON=On; else FOCUS_ON=Off; fi
+	LIST_VALUES=$(settings.elf --list-names | awk '{ printf "%s%s", NR == 1 ? "" : "|", $0 }')
+	LIST_CURRENT=$(settings.elf --focus-list)
+	set -- "$@" focus "Focus" "Off|On" "$FOCUS_ON" "On: show your chosen list on the main menu.\nPress START to open Settings."
+	set -- "$@" focus_list "Focus List" "${LIST_VALUES:-Favorites}" "${LIST_CURRENT:-Favorites}" "Choose the list to show in Focus Mode."
+	if [ "$DEVICE" != rg28xx-h ]; then
+		if has_flag "$HIDE_TOOLS"; then TOOLS=Hidden; else TOOLS=Shown; fi
+		set -- "$@" tools "Tools" "Shown|Hidden" "$TOOLS" "Hidden: SELECT + START at the main menu\nstill opens Tools."
+	fi
 	set -- "$@" hints "Menu Hints" "On|Off" "$(flag_off "$NO_HINTS")" "On: button hints under each list.\nOff: hidden, and lists show one more row."
 	# deep sleep exists on TrimUI and Anbernic; the Miyoo cannot (its bin/suspend is the faux sleep). On h700 only
 	# the boards that carry the sleep flag (bin/board; PLAT_supportsDeepSleep reads the same table) suspend.
@@ -124,18 +131,19 @@ while :; do
 
 	OUT=$(settings.elf --title "Settings" "$@")
 	AGAIN=0
-	for line in $OUT; do # KEY=VALUE tokens; a value never contains a space
+	while IFS= read -r line; do
 		case "$line" in
 			recents=On)    clear_flag "$NO_RECENTS" ;;
 			recents=Off)   touch "$NO_RECENTS" ;;
-			favorites=Off)   touch "$NO_FAVORITES"; clear_flag "$FOCUS" ;;
-			favorites=On)    clear_flag "$NO_FAVORITES"; clear_flag "$FOCUS" ;;
-			favorites=Focus) clear_flag "$NO_FAVORITES"; touch "$FOCUS"
-				# Focus with nothing favorited shows the normal menu until the first favorite: say so once, here
-				grep -q . "$SHARED/.minui/favorites.txt" 2>/dev/null || say.elf "No favorites yet.
-
-Press Y in a game's menu to add one.
-Focus starts with your first favorite." ;;
+			lists=On)      clear_flag "$NO_LISTS" ;;
+			lists=Off)     touch "$NO_LISTS" ;;
+			lists_lock=Unlocked) clear_flag "$LOCK_LISTS" ;;
+			lists_lock=Locked)   touch "$LOCK_LISTS" ;;
+			focus=Off) clear_flag "$FOCUS" ;;
+			focus=On)  touch "$FOCUS" ;;
+			focus_list=*)
+				printf '%s\n' "${line#focus_list=}" > "$FOCUS_LIST.tmp" &&
+					mv "$FOCUS_LIST.tmp" "$FOCUS_LIST" ;;
 			tools=Shown)   clear_flag "$HIDE_TOOLS" ;;
 			tools=Hidden)
 				if confirm.elf "Hide Tools?
@@ -151,7 +159,9 @@ opens Tools anyway." "HIDE" "BACK"; then touch "$HIDE_TOOLS"; else AGAIN=1; fi ;
 			OPEN=datetime) clock.elf; AGAIN=1 ;;
 			OPEN=optimize) sh "$UV_PAK"; AGAIN=1 ;;
 		esac
-	done
+	done <<EOF
+$OUT
+EOF
 	sync
 	[ "$AGAIN" = "1" ] || break
 done

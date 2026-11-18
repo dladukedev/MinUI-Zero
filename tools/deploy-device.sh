@@ -1,10 +1,10 @@
 #!/bin/sh
 # Sync a built .system payload to a device over SSH.
 #
-#   sh tools/deploy-device.sh <platform> [user@host[:port]] [-i identity]
+#   sh tools/deploy-device.sh <platform> <user@host[:port]> [-i identity]
 #
-#   sh tools/deploy-device.sh miyoomini root@192.168.1.10
-#   sh tools/deploy-device.sh tg5040    root@192.168.1.90 -i ~/.ssh/tg5040_dev
+#   sh tools/deploy-device.sh miyoomini root@device-ip
+#   sh tools/deploy-device.sh tg5040    root@device-ip -i ~/.ssh/tg5040_dev
 #
 # Run from the repo root AFTER a successful `make PLATFORMS=<platform> <platform>`.
 #
@@ -25,8 +25,8 @@
 # fallback, dies "scp: not found"). Piping through the shell needs only cat, which busybox has.
 set -e
 
-PLATFORM=${1:?usage: deploy-device.sh <platform> [user@host[:port]] [-i identity] [--delete]}
-TARGET=${2:-root@192.168.1.10}
+PLATFORM=${1:?usage: deploy-device.sh <platform> <user@host[:port]> [-i identity] [--delete]}
+TARGET="${2:?usage: deploy-device.sh <platform> <user@host[:port]> [-i identity] [--delete]}"
 IDENT=""
 DELETE_STALE=0
 for arg in "$@"; do [ "$arg" = "--delete" ] && DELETE_STALE=1; done

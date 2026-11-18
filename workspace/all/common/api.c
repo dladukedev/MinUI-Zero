@@ -149,6 +149,10 @@ SDL_Surface* GFX_init(int mode) {
 	PLAT_initLid();
 	
 	gfx.screen = PLAT_initVideo();
+	if (!gfx.screen) {
+		LOG_error("Could not initialize the display\n");
+		exit(EXIT_FAILURE);
+	}
 	gfx.vsync = VSYNC_STRICT;
 	gfx.mode = mode;
 	
@@ -212,7 +216,10 @@ SDL_Surface* GFX_init(int mode) {
 		sprintf(asset_path, RES_PATH "/assets@%ix.png", FIXED_SCALE);
 		gfx.assets = IMG_Load(asset_path);
 	}
-	if (!gfx.assets) LOG_info("no asset sheet at all, you're about to segfault dummy!\n");
+	if (!gfx.assets) {
+		LOG_error("Could not load a UI asset sheet from %s: %s\n", RES_PATH, IMG_GetError());
+		exit(EXIT_FAILURE);
+	}
 	GFX_sampleAssetRGBs(); // fills must match the sheet they're capped with; see above
 
 	TTF_Init();
@@ -246,6 +253,10 @@ SDL_Surface* GFX_init(int mode) {
 	font.small 	= OPEN_FONT(SCALE1(FONT_SMALL));
 	font.tiny 	= OPEN_FONT(SCALE1(FONT_TINY));
 	#undef OPEN_FONT
+	if (!font.large || !font.medium || !font.small || !font.tiny) {
+		LOG_error("Could not load %s: %s\n", FONT_PATH, TTF_GetError());
+		exit(EXIT_FAILURE);
+	}
 	
 	TTF_SetFontStyle(font.large, TTF_STYLE_BOLD);
 	TTF_SetFontStyle(font.medium, TTF_STYLE_BOLD);
@@ -861,6 +872,59 @@ void GFX_freeAAScaler(void) {
 }
 
 ///////////////////////////////
+
+SDL_Surface* GFX_loadArtwork(const char* path, int album) {
+	const char* slash = strrchr(path, '/');
+	if (!album && !slash) return NULL;
+
+	const char* extensions[] = {"png", "jpg", "jpeg", "jpb"};
+	for (int i = 0; i < (album ? 4 : 3); i++) {
+		char filename[MAX_PATH];
+		int length = album
+			? snprintf(filename, sizeof(filename), "%s/cover.%s", path, extensions[i])
+			: snprintf(filename, sizeof(filename), "%.*s/.res/%s.%s",
+				(int)(slash - path), path, slash + 1, extensions[i]);
+		if (length < 0 || length >= (int)sizeof(filename)) continue;
+		SDL_Surface* artwork = IMG_Load(filename);
+		if (artwork) return artwork;
+	}
+	return NULL;
+}
+
+SDL_Rect GFX_blitArtwork(SDL_Surface* artwork, SDL_Surface* screen, int bottom) {
+	if (!artwork || artwork->w <= 0 || artwork->h <= 0) return (SDL_Rect){0};
+	int padding = SCALE1(PADDING);
+	int max_width = screen->w / 3;
+	int max_height = MIN(screen->h / 2, bottom - padding);
+	if (max_width < 1 || max_height < 1) return (SDL_Rect){0};
+	double scale = MIN(1.0, MIN((double)max_width / artwork->w, (double)max_height / artwork->h));
+	int width = MAX(1, (int)(artwork->w * scale));
+	int height = MAX(1, (int)(artwork->h * scale));
+	SDL_Rect dest = {screen->w - padding - width, bottom - height, width, height};
+
+	if (scale == 1.0) {
+		if (SDL_BlitSurface(artwork, NULL, screen, &dest) < 0) return (SDL_Rect){0};
+	}
+	else {
+#ifdef USE_SDL2
+		if (SDL_BlitScaled(artwork, NULL, screen, &dest) < 0) {
+			// SDL cannot scale some paletted surfaces directly to RGB565.
+			SDL_Surface* converted = SDL_ConvertSurfaceFormat(artwork, SDL_PIXELFORMAT_ARGB8888, 0);
+			if (!converted) return (SDL_Rect){0};
+			int result = SDL_BlitScaled(converted, NULL, screen, &dest);
+			SDL_FreeSurface(converted);
+			if (result < 0) return (SDL_Rect){0};
+		}
+#else
+		SDL_Surface* converted = SDL_ConvertSurface(artwork, screen->format, SDL_SWSURFACE);
+		if (!converted) return (SDL_Rect){0};
+		int result = SDL_SoftStretch(converted, NULL, screen, &dest);
+		SDL_FreeSurface(converted);
+		if (result < 0) return (SDL_Rect){0};
+#endif
+	}
+	return dest;
+}
 
 void GFX_blitAsset(int asset, SDL_Rect* src_rect, SDL_Surface* dst, SDL_Rect* dst_rect) {
 	SDL_Rect* rect = &asset_rects[asset];
@@ -3066,4 +3130,64 @@ int PLAT_setDateTime(int y, int m, int d, int h, int i, int s) {
 	sprintf(cmd, "date -s '%d-%d-%d %d:%d:%d'; hwclock -w -u", y,m,d,h,i,s);
 	system(cmd);
 	return 0; // why does this return an int?
+}
+
+int GFX_editLists(SDL_Surface* screen, const char* path, int menu_exits,
+	PWR_callback_t before_sleep, PWR_callback_t after_sleep, int (*exit_requested)(void)) {
+	ListName names[LIST_LIMIT];
+	int count = Lists_names(names);
+	int included[LIST_LIMIT];
+	for (int i = 0; i < count; i++) included[i] = Lists_has(names[i], path);
+
+	int selected = 0, start = 0, changed = 0, dirty = 1, setting = 0, error = 0;
+	int row = SCALE1(PILL_SIZE);
+	int offset = SCALE1(PADDING) + row;
+	int visible = MAX(1, (screen->h - 2 * offset) / row);
+	while (1) {
+		GFX_startFrame();
+		PAD_poll();
+		if (exit_requested && exit_requested()) return changed;
+		int menu = PAD_tappedMenu(SDL_GetTicks());
+		if (menu && menu_exits) return -1;
+		if (PAD_justPressed(BTN_B) || menu) return changed;
+		if (PAD_justRepeated(BTN_UP)) {
+			selected = (selected + count - 1) % count;
+			dirty = 1;
+		}
+		else if (PAD_justRepeated(BTN_DOWN)) {
+			selected = (selected + 1) % count;
+			dirty = 1;
+		}
+		else if (PAD_justPressed(BTN_A)) {
+			error = !Lists_toggle(names[selected], path);
+			if (!error) {
+				included[selected] = Lists_has(names[selected], path);
+				changed = 1;
+			}
+			dirty = 1;
+		}
+		PWR_update(&dirty, &setting, before_sleep, after_sleep);
+		if (dirty) {
+			if (selected < start) start = selected;
+			if (selected >= start + visible) start = selected - visible + 1;
+			GFX_clear(screen);
+			GFX_blitHardwareGroup(screen, setting);
+			GFX_blitText(font.small, error ? "Could not save list" : "Lists", 0, COLOR_WHITE,
+				screen, &(SDL_Rect){0, SCALE1(PADDING), screen->w, row});
+			for (int i = start; i < count && i < start + visible; i++) {
+				char label[LIST_NAME_SIZE + 5], text[MAX_PATH];
+				snprintf(label, sizeof(label), "%s%s", included[i] ? "✓ " : "", names[i]);
+				int y = offset + (i - start) * row;
+				int width = GFX_truncateText(font.small, label, text, screen->w - SCALE1(PADDING * 2), SCALE1(PADDING * 2));
+				if (i == selected)
+					GFX_blitPill(ASSET_WHITE_PILL, screen, &(SDL_Rect){SCALE1(PADDING), y, width, row});
+				GFX_blitText(font.small, text, 0, i == selected ? COLOR_BLACK : COLOR_WHITE, screen,
+					&(SDL_Rect){SCALE1(PADDING), y + (row - TTF_FontHeight(font.small)) / 2, width, row});
+			}
+			GFX_blitButtonGroup((char*[]){"B", "BACK", "A", "TOGGLE", NULL}, 0, screen, 1);
+			GFX_flip(screen);
+			dirty = 0;
+		}
+		else GFX_sync();
+	}
 }

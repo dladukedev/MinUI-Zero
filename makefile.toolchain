@@ -77,3 +77,11 @@ build: $(INIT_IF_NECESSARY)
 build-frontend: $(INIT_IF_NECESSARY)
 	$(REQUIRE_IMAGE)
 	docker run --rm --platform linux/amd64 -v $(HOST_WORKSPACE):$(GUEST_WORKSPACE) $(IMAGE) /bin/bash -c '. ~/.bashrc && cd /root/workspace && make frontend PLATFORM=$(PLATFORM)'
+
+# Build the card-side player independently of the base H700 image.
+.PHONY: h700-media
+h700-media:
+	@test -n "$(H700_MPV_SDK)" && test -d "$(H700_MPV_SDK)" || { echo "Set H700_MPV_SDK to the H700 libmpv SDK directory"; exit 1; }
+	$(MAKE) $(INIT_IF_NECESSARY) PLATFORM=h700
+	$(REQUIRE_IMAGE)
+	docker run --rm --platform linux/amd64 -v "$(HOST_WORKSPACE):$(GUEST_WORKSPACE)" -v "$(abspath $(H700_MPV_SDK)):/opt/zero-media-sdk:ro" $(IMAGE) /bin/bash -c '. ~/.bashrc && cd /root/workspace/h700 && make boards && cd libmsettings && make && cd ../../all/media && make'

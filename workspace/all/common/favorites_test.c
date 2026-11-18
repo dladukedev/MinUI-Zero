@@ -2,18 +2,28 @@
 // minarch.c, utils.c and minui.c, never copied.
 //
 // The invariant that broke in v1.8.0/v1.8.1: a favorites key must name a file that exists. When it
-// does not, the launcher drops the entry (no Favorites row), and every game that derives the same
+// does not, the launcher drops the entry, and every game that derives the same
 // key reads FAVORITED. The old bug gave every single-disc game in a folder the key
 // "<folder>/<folder>.m3u". The card starts EMPTY here on purpose: favorites saved before that change
 // used the right key and hid the bug on every test device.
 
+#include <ctype.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <sys/file.h>
 
 #include "favorites_extracted.h"
+
+static int hasVisibleFavorites(void) {
+	Array* entries = getList("Favorites");
+	int has_entries = entries->count > 0;
+	EntryArray_free(entries);
+	return has_entries;
+}
 
 static int failures = 0;
 static void ck(int cond, const char* what) {
@@ -59,7 +69,7 @@ static void game_open(const char* rel) {
 static char* favorites_key(void) { return game.m3u_path[0] ? game.m3u_path : game.path; }
 
 static int is_favorite(const char* rel) { game_open(rel); return Favorites_has(favorites_key()); }
-static void press_y(const char* rel) { game_open(rel); Favorites_toggle(favorites_key()); }
+static void press_y(const char* rel) { game_open(rel); Lists_toggle("Favorites", favorites_key()); }
 
 static int list_lines(void) {
 	FILE* f = fopen(FAVORITE_PATH, "r");
@@ -104,14 +114,14 @@ int main(void) {
 	card_file(FF7_M3U, "FF7 (Disc 1).cue\nFF7 (Disc 2).cue\n");
 
 	puts("clean card: nothing favorited");
-	ck(!hasFavorites(), "no Favorites row");
+	ck(!hasVisibleFavorites(), "no Favorites entries");
 	ck(!is_favorite(BOMBERMAN), "Bomberman not favorited");
 
 	puts("single-disc game in a system folder");
 	press_y(BOMBERMAN);
 	ck(list_lines() == 1, "one entry written");
 	ck(list_all_exist(), "the entry names a real file");
-	ck(hasFavorites(), "Favorites row appears");
+	ck(hasVisibleFavorites(), "Favorites shows the game");
 	ck(is_favorite(BOMBERMAN), "Bomberman reads FAVORITED");
 	ck(!is_favorite(TETRIS), "Tetris, same folder, does NOT read FAVORITED");
 
@@ -131,14 +141,51 @@ int main(void) {
 	press_y(ZELDA);
 	press_y(FF7_D1);
 	ck(list_lines() == 0, "list empty");
-	ck(!hasFavorites(), "no Favorites row");
+	ck(!hasVisibleFavorites(), "no Favorites entries");
 
 	puts("a list written by v1.8.0/v1.8.1 (the shared fake key) is ignored, not honoured");
 	card_file("/.userdata/shared/.minui/favorites.txt", GBC "/Game Boy Color (GBC).m3u\n");
-	ck(!hasFavorites(), "no Favorites row for the dead entry");
+	ck(!hasVisibleFavorites(), "Favorites omits the dead entry");
 	ck(!is_favorite(TETRIS), "Tetris does not read FAVORITED");
 	press_y(TETRIS);
-	ck(hasFavorites() && is_favorite(TETRIS) && !is_favorite(BOMBERMAN), "favoriting again works, for that game only");
+	ck(hasVisibleFavorites() && is_favorite(TETRIS) && !is_favorite(BOMBERMAN), "favoriting again works, for that game only");
+
+	puts("a movie and a game share Favorites");
+	char movie[] = SDCARD_PATH "/Roms/Movies (MEDIA)/Animation/It's a Movie.MP4";
+	card_file("/Roms/Movies (MEDIA)/Animation/It's a Movie.MP4", NULL);
+	Lists_toggle("Favorites", movie);
+	ck(Favorites_has(movie) && is_favorite(TETRIS), "both paths are stored together");
+	ck(!favoriteAvailable(movie), "installed player is required to offer the movie");
+	card_file("/Emus/h700/MEDIA.pak/launch.sh", NULL);
+	ck(favoriteAvailable(movie), "nested MP4 is available with the player");
+	char extra[] = SDCARD_PATH "/Roms/Movies (MEDIA)/readme.txt";
+	card_file("/Roms/Movies (MEDIA)/readme.txt", NULL);
+	ck(!favoriteAvailable(extra), "an unsupported media file is ignored");
+	ck(unlink(movie) == 0 && !favoriteAvailable(movie), "a missing movie is ignored");
+	Lists_toggle("Favorites", movie);
+	ck(!Favorites_has(movie) && is_favorite(TETRIS), "removing a movie keeps the game favorite");
+
+	puts("named lists and Focus");
+	card_file("/lists.txt", "  Weekend Picks \r\nFavorites\nweekend picks\nKids\n# comment\nBad/Name\n");
+	ListName names[LIST_LIMIT];
+	ck(Lists_names(names) == 3 && !strcmp(names[0], "Favorites") &&
+	   !strcmp(names[1], "Weekend Picks") && !strcmp(names[2], "Kids"), "defaults and valid unique card names");
+	card_file("/focus-list.txt", "weekend picks\r\n");
+	ListName focus;
+	Lists_focus(focus);
+	ck(!strcmp(focus, "Weekend Picks"), "resolves saved name to the configured spelling");
+	const char* song = SDCARD_PATH "/Music/Album/A song.flac";
+	card_file("/Music/Album/A song.flac", "");
+	ck(Lists_toggle(focus, song) && Lists_has(focus, song) && !Lists_has("Favorites", song),
+	   "music membership is independent between lists");
+	Array* entries = getList(focus);
+	ck(entries->count == 1 && ((Entry*)entries->items[0])->type == ENTRY_TRACK,
+	   "stored music launches as a track");
+	EntryArray_free(entries);
+	ck(Lists_toggle(focus, song) && !Lists_has(focus, song), "toggling again removes the song");
+	card_file("/lists.txt", "Kids\n");
+	Lists_focus(focus);
+	ck(!strcmp(focus, "Favorites"), "missing saved list falls back to Favorites");
 
 	if (failures) { printf("FAIL: %d check(s)\n", failures); return 1; }
 	puts("PASS");

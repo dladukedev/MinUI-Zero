@@ -165,6 +165,10 @@ h700-build:
 	echo $(BUILD_HASH) > ./workspace/hash.txt
 	make build -f makefile.toolchain PLATFORM=h700
 
+.PHONY: h700-media
+h700-media:
+	$(MAKE) h700-media -f makefile.toolchain PLATFORM=h700 H700_MPV_SDK="$(H700_MPV_SDK)"
+
 h700-image: h700-build
 	H700_MODE=dev sh ./tools/build-h700-stripped.sh
 

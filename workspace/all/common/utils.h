@@ -26,9 +26,18 @@ void getFile(char* path, char* buffer, size_t buffer_size);
 void putInt(char* path, int value);
 int getInt(char* path);
 
-// Favorites list (FAVORITE_PATH): toggled by minarch from the in-game menu, read by the launcher.
+#define LIST_LIMIT 32
+#define LIST_NAME_SIZE 49
+typedef char ListName[LIST_NAME_SIZE];
+int Lists_names(ListName names[LIST_LIMIT]);
+void Lists_focus(ListName name);
+void Lists_path(const char* name, char* path);
+int Lists_has(const char* name, const char* sd_path);
+int Lists_toggle(const char* name, const char* sd_path);
+int isMusicTrack(const char* path);
+int isRG28XX(void);
+
 int Favorites_has(char* sd_path);      // is this rom (absolute card path) in the list?
-void Favorites_toggle(char* sd_path);  // add if absent, remove if present; atomic rewrite
 
 uint64_t getMicroseconds(void);
 double uptime_seconds(void); // /proc/uptime, 0 if unreadable (boot guards: an unreadable clock reads as "too early")

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Self-running device test suite for the TrimUI Brick Pro (tg5040, DEVICE=brickpro).
 #
-#   sh tools/brickpro-autotest.sh [user@host]
+#   sh tools/brickpro-autotest.sh <user@host>
 #
 # Adapted from tools/mmp-autotest.sh. Drives the DEVICE over ssh: injects game launches through
 # the /tmp/next + eval mechanism the menu itself uses (safe: MinUI.pak's loop guards on
@@ -20,8 +20,8 @@
 # Exit: games end with SIGTERM so minarch's Term_handler releases audio and restores volts.
 set -u
 
-TARGET=${1:-root@192.168.1.235}
-KEY=/Users/dk/.ssh/tg5040_dev
+TARGET="${1:?usage: brickpro-autotest.sh <user@host>}"
+KEY="$HOME/.ssh/tg5040_dev"
 SD=/mnt/SDCARD
 SYS="$SD/.system/tg5040"
 ROMS="$SD/Roms"

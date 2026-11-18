@@ -64,20 +64,33 @@ static snd_mixer_t*      vol_mixer = NULL;
 static snd_mixer_elem_t* vol_elem  = NULL;
 static long vol_min = 0, vol_max = 63; // 'digital volume' raw range, queried at open
 
-// Open the codec mixer once and cache the 'digital volume' element for the process lifetime.
+// Open the codec mixer once and cache its playback volume element.
 static void vol_open(void) {
 	if (vol_mixer) return;
 	if (snd_mixer_open(&vol_mixer, 0) < 0) { vol_mixer = NULL; return; }
 	snd_mixer_selem_id_t* sid;
 	snd_mixer_selem_id_alloca(&sid);
 	snd_mixer_selem_id_set_index(sid, 0);
-	snd_mixer_selem_id_set_name(sid, VOL_CTL);
 	if (snd_mixer_attach(vol_mixer, "hw:0") < 0 ||
 	    snd_mixer_selem_register(vol_mixer, NULL, NULL) < 0 ||
-	    snd_mixer_load(vol_mixer) < 0 ||
-	    !(vol_elem = snd_mixer_find_selem(vol_mixer, sid))) {
+	    snd_mixer_load(vol_mixer) < 0) {
 		snd_mixer_close(vol_mixer);
 		vol_mixer = NULL; vol_elem = NULL;
+		return;
+	}
+	// BaseOS routes the speaker through LINEOUT. Use its output gain while
+	// keeping the existing digital-volume control on the MinUI image.
+	if (getenv("ZERO_H700_BASEOS")) {
+		snd_mixer_selem_id_set_name(sid, "lineout volume");
+		vol_elem = snd_mixer_find_selem(vol_mixer, sid);
+	}
+	if (!vol_elem) {
+		snd_mixer_selem_id_set_name(sid, VOL_CTL);
+		vol_elem = snd_mixer_find_selem(vol_mixer, sid);
+	}
+	if (!vol_elem) {
+		snd_mixer_close(vol_mixer);
+		vol_mixer = NULL;
 		return;
 	}
 	if (snd_mixer_selem_get_playback_volume_range(vol_elem, &vol_min, &vol_max) < 0 || vol_max <= vol_min) {
@@ -90,7 +103,10 @@ static void vol_open(void) {
 // (what this did) adopts 0 and plays the whole game silent — the "no audio on first launch" bug
 // (Dan, fixed 2026-08-10). tg5040 has the same read-then-WRITE contract via its own persistence
 // (msettings.c: InitSettings ends with SetVolume(GetVolume())); this is that, file-backed.
-#define VOL_FILE "/mnt/mmc/.userdata/h700/volume"
+#ifndef SDCARD_PATH
+#define SDCARD_PATH "/mnt/mmc"
+#endif
+#define VOL_FILE SDCARD_PATH "/.userdata/h700/volume"
 static void vol_persist(int ui) {
 	FILE* f = fopen(VOL_FILE, "w");
 	if (!f) return;
@@ -117,8 +133,8 @@ static int vol_restore(void) { // -1 = no saved value
 // A NEW file for the curve: the old one ("brightness", linear UI*255/10, from b8971c06, in the 1049ef0e beta)
 // is read once and mapped to the nearest curve level, so a card that has it does not jump from raw 76 (old
 // UI 3) to raw 16 (new UI 3). The old file is left alone, for a downgrade.
-#define BRIGHT_FILE    "/mnt/mmc/.userdata/h700/brightness2"
-#define BRIGHT_FILE_V1 "/mnt/mmc/.userdata/h700/brightness"
+#define BRIGHT_FILE    SDCARD_PATH "/.userdata/h700/brightness2"
+#define BRIGHT_FILE_V1 SDCARD_PATH "/.userdata/h700/brightness"
 static int cur_bright = 0; // -4..10 UI as last written by this process (below 0 = night steps)
 static int have_bright = 0; // cur_bright is set (a night step is negative, so no -1 sentinel)
 // NIGHT STEPS (D69). On this panel neither the display engine's enhance_bright/contrast (TrimUI's way) nor a
@@ -127,7 +143,7 @@ static int have_bright = 0; // cur_bright is set (a night step is negative, so n
 // hold the backlight at level 0 and lower the alpha. platform.c owns the layer and re-commits its whole config
 // every frame, so it carries this value in that commit (GetNightAlpha); a separate ioctl would be undone by the
 // next frame. A night step is saved in its own file, so brightness2 (1..10) and older builds are untouched.
-#define NIGHT_FILE "/mnt/mmc/.userdata/h700/night"
+#define NIGHT_FILE SDCARD_PATH "/.userdata/h700/night"
 static const int night_alpha[4] = { 190, 160, 133, 107 }; // -1..-4: the Miyoo ladder (luma 36/30/25/20, about 75/62/52/42% of normal) as alpha. Seven steps down to 35 were too dark at the bottom (Dan, H, 2026-11-02)
 static int cur_alpha = 255;
 static int night_read(void) { // 1..4, or 0 = none (a 5..7 from the seven-step test build reads as 4)
@@ -172,10 +188,10 @@ void InitSettings(void) {
 	if (night || bright >= 0) { cur_bright = bright; have_bright = 1; SetBrightness(bright); }
 	vol_open();
 	// Saved level wins. Only when there is none do we adopt the codec's current level (first boot
-	// after a flash: the frontend's alsactl restore has set the baseline and nothing has opened a
-	// PCM yet, so the register is still meaningful).
+	// after a flash on the MinUI image). BaseOS can leave the mixer at full
+	// output after its startup sound, so start at the normal midpoint there.
 	int ui = vol_restore();
-	if (ui < 0 && vol_elem) {
+	if (ui < 0 && vol_elem && !getenv("ZERO_H700_BASEOS")) {
 		long v = vol_min, range = vol_max - vol_min;
 		if (range > 0 && snd_mixer_selem_get_playback_volume(vol_elem, SND_MIXER_SCHN_MONO, &v) >= 0)
 			ui = (int)(((v - vol_min) * 20 + range / 2) / range);

@@ -1,9 +1,9 @@
 #!/bin/sh
 # Sync the built .system payload to the Miyoo Mini Plus over SSH.
 #
-#   sh tools/deploy-miyoomini.sh [user@host[:port]]
+#   sh tools/deploy-miyoomini.sh <user@host[:port]>
 #
-# Defaults to root@192.168.1.10. Run from the repo root AFTER a successful
+# Run from the repo root AFTER a successful
 #   make PLATFORMS=miyoomini miyoomini
 #
 # WHY THIS SYNCS THE WHOLE TREE, not a hand-picked file list.
@@ -23,7 +23,7 @@
 # fallback, dies "scp: not found"). Piping through the shell needs only cat, which busybox has.
 set -e
 
-TARGET=${1:-root@192.168.1.10}
+TARGET="${1:?usage: deploy-miyoomini.sh <user@host[:port]>}"
 PORT=22
 case "$TARGET" in
 	*:*) PORT=${TARGET##*:}; TARGET=${TARGET%:*} ;;

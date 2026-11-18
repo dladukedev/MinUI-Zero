@@ -11,6 +11,8 @@
 #define SDCARD_PATH "/sdcard"
 #define PLATFORM "test"
 #define HIDE_TOOLS_PATH "hide-tools.txt"
+#define TOOLS_PATH SDCARD_PATH "/Tools/" PLATFORM
+#define MAX_PATH 512
 #define MAIN_ROW_COUNT 6
 #define HAS_POWER_BUTTON 1
 #define exactMatch(a,b) (strcmp((a),(b))==0)
@@ -36,6 +38,9 @@ enum { BTN_A=1, BTN_B=2, BTN_Y=4, BTN_RESUME=8, BTN_UP=16, BTN_DOWN=32,
 	BTN_LEFT=64, BTN_RIGHT=128, BTN_L1=256, BTN_R1=512, BTN_SELECT=1024, BTN_MENU=2048, BTN_START=4096 };
 // BTN_START: the SELECT+START hidden-Tools hatch (v1.7.6) lives inside the extracted input block.
 static int pressed, released, opened, show_version, show_clear, dirty, show_setting, simple_mode;
+static int lists_locked, edited_lists, start_used, quit;
+static int row_count = MAIN_ROW_COUNT;
+static void* screen;
 static int hdmi;
 static int GetHDMI(void) { return hdmi; }
 static int PAD_justPressed(int b) { return !!(pressed & b); }
@@ -48,6 +53,19 @@ static void PWR_disableSleep(void) {}
 static void PWR_enableSleep(void) {}
 static int flagExists(const char* p) { (void)p; return 0; }
 static int exists(const char* p) { return access(p, F_OK)==0; }
+static int isRG28XX(void) { return 0; }
+static int hasM3u(const char* path, char* m3u) { (void)path; (void)m3u; return 0; }
+static int settingsShortcut(void) { return 0; }
+static int GFX_editLists(void* surface, const char* path, int menu_exits,
+	void (*before_sleep)(void), void (*after_sleep)(void), int (*exit_requested)(void)) {
+	(void)surface; (void)path; (void)menu_exits;
+	(void)before_sleep; (void)after_sleep; (void)exit_requested;
+	edited_lists++;
+	return 0;
+}
+static void saveLast(const char* path) { (void)path; }
+static void Menu_quit(void) {}
+static void Menu_init(void) {}
 static void readyResume(Entry* e) { assert(e); can_resume = 1; }
 static void Entry_open(Entry* e) { assert(e); opened++; }
 static void Directory_free(Directory* self) {
@@ -87,7 +105,9 @@ static void input(int down, int up) {
 	released = up;
 	unsigned long now = 0;
 	int total = top->entries->count, selected = top->selected;
+	do {
 #include "recent_input.inc"
+	} while (0);
 }
 
 static void write_file(const char* path) {
@@ -187,6 +207,12 @@ int main(void) {
 	show_version = 0; input(0, BTN_RESUME); assert(opened==1 && exists(RECENT_PATH));
 	free(top->path); top->path = strdup(SDCARD_PATH);
 	input(BTN_Y, 0); assert(!show_clear && !clearRecents() && exists(RECENT_PATH));
+	((Entry*)top->entries->items[0])->type = ENTRY_ROM;
+	input(BTN_Y, 0); assert(edited_lists == 1);
+	lists_locked = 1;
+	input(BTN_Y, 0); assert(edited_lists == 1);
+	free(top->path); top->path = strdup(FAUX_RECENT_PATH);
+	input(BTN_Y, 0); assert(show_clear == 1);
 	cleanup();
 	assert(exists("game.gb") && exists("game.sav") && exists("game.st0"));
 	puts("recent clear: confirmation, cancellation, failure/retry, 1-24 entries, empty navigation, resume and scope passed");

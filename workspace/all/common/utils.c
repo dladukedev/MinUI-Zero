@@ -8,6 +8,7 @@
 #include <ctype.h>
 #include <sys/time.h>
 #include <sys/stat.h>
+#include <sys/file.h>
 #include "defines.h"
 #include "utils.h"
 
@@ -241,19 +242,80 @@ uint64_t getMicroseconds(void) {
 }
 
 ///////////////////////////////////////
-// Favorites: FAVORITE_PATH holds one SD-relative rom path per line, like recent.txt. WRITTEN by
-// minarch (Y in the in-game menu toggles the running game) and READ by the launcher (the Favorites
-// row). Shared here so both binaries agree on the format and the toggle semantics.
-
-static const char* Favorites_rel(char* sd_path) {
-	// SD-relative like recent.txt ("/Roms/GB/game.gb"); a path outside the card is stored as-is
-	if (!strncmp(sd_path, SDCARD_PATH, strlen(SDCARD_PATH))) return sd_path + strlen(SDCARD_PATH);
-	return sd_path;
+// Named lists store one SD-relative content path per line.
+int isRG28XX(void) {
+	const char* device = getenv("DEVICE");
+	return device && !strcmp(device, "rg28xx-h");
 }
-int Favorites_has(char* sd_path) {
-	const char* rel = Favorites_rel(sd_path);
-	FILE* file = fopen(FAVORITE_PATH, "r");
+
+int isMusicTrack(const char* path) {
+	const char* ext = strrchr(path, '.');
+	return ext && (!strcasecmp(ext, ".mp3") || !strcasecmp(ext, ".flac") || !strcasecmp(ext, ".m4a"));
+}
+
+int Lists_names(ListName names[LIST_LIMIT]) {
+	strcpy(names[0], "Favorites");
+	int count = 1;
+	FILE* file = fopen(LIST_CONFIG_PATH, "r");
+	if (!file) return count;
+
+	char* line = NULL;
+	size_t capacity = 0;
+	while (count < LIST_LIMIT && getline(&line, &capacity, file) >= 0) {
+		trimTrailingNewlines(line);
+		char* name = line;
+		while (isspace((unsigned char)*name)) name++;
+		size_t length = strlen(name);
+		while (length && isspace((unsigned char)name[length - 1])) name[--length] = '\0';
+		if (!length || length >= LIST_NAME_SIZE || name[0] == '#' || name[0] == '.' ||
+			strpbrk(name, "/\\|:\t\r?*<>\"")) continue;
+
+		int duplicate = 0;
+		for (int i = 0; i < count; i++) {
+			if (!strcasecmp(name, names[i])) duplicate = 1;
+		}
+		if (!duplicate) strcpy(names[count++], name);
+	}
+	free(line);
+	fclose(file);
+	return count;
+}
+
+void Lists_focus(ListName name) {
+	ListName names[LIST_LIMIT];
+	int count = Lists_names(names);
+	char selected[LIST_NAME_SIZE + 2] = {0};
+	getFile(FOCUS_LIST_PATH, selected, sizeof(selected));
+	normalizeNewline(selected);
+	trimTrailingNewlines(selected);
+	strcpy(name, names[0]);
+	for (int i = 1; i < count; i++) {
+		if (!strcasecmp(selected, names[i])) {
+			strcpy(name, names[i]);
+			return;
+		}
+	}
+}
+
+void Lists_path(const char* name, char* path) {
+	if (!strcmp(name, "Favorites")) strcpy(path, FAVORITE_PATH);
+	else snprintf(path, MAX_PATH, "%s/.minui/lists/%s.txt", SHARED_USERDATA_PATH, name);
+}
+
+static const char* Lists_relative(const char* path) {
+	if (strncmp(path, SDCARD_PATH "/", sizeof(SDCARD_PATH))) return NULL;
+	if (strlen(path) >= MAX_PATH || strpbrk(path, "\r\n")) return NULL;
+	return path + strlen(SDCARD_PATH);
+}
+
+int Lists_has(const char* name, const char* sd_path) {
+	const char* rel = Lists_relative(sd_path);
+	if (!rel) return 0;
+	char path[MAX_PATH];
+	Lists_path(name, path);
+	FILE* file = fopen(path, "r");
 	if (!file) return 0;
+
 	int found = 0;
 	char line[MAX_PATH];
 	while (fgets(line, sizeof(line), file)) {
@@ -264,27 +326,51 @@ int Favorites_has(char* sd_path) {
 	fclose(file);
 	return found;
 }
-void Favorites_toggle(char* sd_path) {
-	const char* rel = Favorites_rel(sd_path);
-	mkdir(SHARED_USERDATA_PATH "/.minui", 0755); // where recent.txt lives; a no-op once it exists
-	char tmp_path[MAX_PATH];
-	snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", FAVORITE_PATH);
-	FILE* out = fopen(tmp_path, "w");
-	if (!out) return;
-	int was = 0;
-	FILE* file = fopen(FAVORITE_PATH, "r");
-	if (file) {
-		char line[MAX_PATH];
-		while (fgets(line, sizeof(line), file)) {
-			normalizeNewline(line);
-			trimTrailingNewlines(line);
-			if (!line[0]) continue;
-			if (!strcmp(line, rel)) { was = 1; continue; } // present: drop it (unfavorite)
-			fputs(line, out); fputc('\n', out);
-		}
-		fclose(file);
+
+int Lists_toggle(const char* name, const char* sd_path) {
+	const char* rel = Lists_relative(sd_path);
+	if (!rel) return 0;
+	mkdir(SHARED_USERDATA_PATH, 0755);
+	mkdir(SHARED_USERDATA_PATH "/.minui", 0755);
+	if (strcmp(name, "Favorites")) mkdir(SHARED_USERDATA_PATH "/.minui/lists", 0755);
+
+	char path[MAX_PATH], lock_path[MAX_PATH + 5], tmp_path[MAX_PATH + 5];
+	Lists_path(name, path);
+	snprintf(lock_path, sizeof(lock_path), "%s.lock", path);
+	snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
+	int lock = open(lock_path, O_CREAT | O_RDWR, 0644);
+	if (lock < 0) return 0;
+	if (flock(lock, LOCK_EX) < 0) {
+		close(lock);
+		return 0;
 	}
-	if (!was) { fputs(rel, out); fputc('\n', out); } // absent: append (favorite); order stays stable
-	fclose(out);
-	rename(tmp_path, FAVORITE_PATH); // atomic swap, same discipline as the crash-safe save writes
+
+	int ok = 0;
+	FILE* out = fopen(tmp_path, "w");
+	if (out) {
+		int was = 0, read_error = 0;
+		FILE* file = fopen(path, "r");
+		if (file) {
+			char line[MAX_PATH];
+			while (fgets(line, sizeof(line), file)) {
+				normalizeNewline(line);
+				trimTrailingNewlines(line);
+				if (!strcmp(line, rel)) { was = 1; continue; }
+				if (line[0]) fprintf(out, "%s\n", line);
+			}
+			read_error = ferror(file);
+			fclose(file);
+		}
+		else read_error = exists(path);
+		if (!was) fprintf(out, "%s\n", rel);
+		int write_error = ferror(out);
+		if (fclose(out) == 0 && !write_error && !read_error) ok = rename(tmp_path, path) == 0;
+		if (!ok) unlink(tmp_path);
+	}
+	close(lock);
+	return ok;
+}
+
+int Favorites_has(char* sd_path) {
+	return Lists_has("Favorites", sd_path);
 }
