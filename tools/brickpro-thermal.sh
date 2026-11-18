@@ -1,7 +1,7 @@
 #!/bin/sh
 # Thermal + clock profile for the TrimUI Brick Pro, per system.
 #
-#   sh tools/brickpro-thermal.sh [user@host]
+#   sh tools/brickpro-thermal.sh <user@host>
 #
 # For the menu and for one title per shipped system: launch it, let it settle, then sample
 # cpu/gpu/ddr temperature and the CPU clock once a second and report mean/max.
@@ -15,8 +15,8 @@
 # governor fault. Do not read it as a regression without testing GPU-dark on this panel first.
 set -u
 
-TARGET=${1:-root@192.168.1.235}
-KEY=/Users/dk/.ssh/tg5040_dev
+TARGET="${1:?usage: brickpro-thermal.sh <user@host>}"
+KEY="$HOME/.ssh/tg5040_dev"
 SD=/mnt/SDCARD
 SYS="$SD/.system/tg5040"
 ROMS="$SD/Roms"

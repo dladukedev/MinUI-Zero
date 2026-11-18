@@ -7,7 +7,7 @@
 #
 #   make h700-build && sh tools/deploy-h700.sh root@<ip>
 set -e
-TARGET=${1:-root@192.168.1.59}
+TARGET="${1:?usage: deploy-h700.sh <user@host>}"
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 STAGE="$REPO/build/h700-payload"
 BIN="$STAGE/.system/h700/bin"; LIB="$STAGE/.system/h700/lib"

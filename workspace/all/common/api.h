@@ -200,6 +200,8 @@ void GFX_freeAAScaler(void);
 
 // NOTE: all dimensions should be pre-scaled
 void GFX_blitAsset(int asset, SDL_Rect* src_rect, SDL_Surface* dst, SDL_Rect* dst_rect);
+SDL_Surface* GFX_loadArtwork(const char* path, int album);
+SDL_Rect GFX_blitArtwork(SDL_Surface* artwork, SDL_Surface* screen, int bottom);
 void GFX_blitPill(int asset, SDL_Surface* dst, SDL_Rect* dst_rect);
 void GFX_blitRect(int asset, SDL_Surface* dst, SDL_Rect* dst_rect);
 void GFX_blitBattery(SDL_Surface* dst, SDL_Rect* dst_rect);
@@ -332,6 +334,8 @@ void VIB_setStrength(int strength);
 #define BRIGHTNESS_BUTTON_LABEL "+ -" // ew
 
 typedef void (*PWR_callback_t)(void);
+int GFX_editLists(SDL_Surface* screen, const char* path, int menu_exits,
+	PWR_callback_t before_sleep, PWR_callback_t after_sleep, int (*exit_requested)(void));
 void PWR_init(void);
 void PWR_quit(void);
 void PWR_warn(int enable);

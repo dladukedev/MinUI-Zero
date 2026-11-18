@@ -30,7 +30,7 @@
 #include "utils.h"
 
 #define MAX_ROWS 1024 // game lists (Device Sync) run to hundreds of rows
-#define MAX_VALUES 8
+#define MAX_VALUES LIST_LIMIT
 #define OPTION_PADDING 8 // same as minarch's
 
 typedef struct {
@@ -91,6 +91,19 @@ static int row_shown(int i) {
 }
 
 int main(int argc, char* argv[]) {
+	if (argc == 2 && !strcmp(argv[1], "--list-names")) {
+		ListName names[LIST_LIMIT];
+		int n = Lists_names(names);
+		for (int i = 0; i < n; i++) puts(names[i]);
+		return EXIT_SUCCESS;
+	}
+	if (argc == 2 && !strcmp(argv[1], "--focus-list")) {
+		ListName name;
+		Lists_focus(name);
+		puts(name);
+		return EXIT_SUCCESS;
+	}
+
 	char* title = NULL;
 	char* x_label = NULL;   // opt-in bottom-right actions; when set, that button exits with ACTION=x/y
 	char* y_label = NULL;

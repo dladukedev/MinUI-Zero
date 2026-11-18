@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <msettings.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <dirent.h>
 #include <ctype.h>
@@ -110,6 +111,8 @@ enum EntryType {
 	ENTRY_DIR,
 	ENTRY_PAK,
 	ENTRY_ROM,
+	ENTRY_MUSIC,
+	ENTRY_TRACK,
 };
 typedef struct Entry {
 	char* path;
@@ -320,8 +323,7 @@ static void Directory_index(Directory* self) {
 
 static Array* getRoot(void);
 static Array* getRecents(void);
-static Array* getFavorites(void);
-static int hasFavorites(void);
+static Array* getList(const char* name);
 static Array* getCollection(char* path);
 static Array* getDiscs(char* path);
 static Array* getEntries(char* path);
@@ -340,7 +342,12 @@ static Directory* Directory_new(char* path, int selected) {
 		self->entries = getRecents();
 	}
 	else if (exactMatch(path, FAUX_FAVORITE_PATH)) {
-		self->entries = getFavorites();
+		self->entries = getList("Favorites");
+	}
+	else if (prefixMatch(FAUX_LIST_PREFIX, path)) {
+		free(self->name);
+		self->name = strdup(path + strlen(FAUX_LIST_PREFIX));
+		self->entries = getList(self->name);
 	}
 	else if (!exactMatch(path, COLLECTIONS_PATH) && prefixMatch(COLLECTIONS_PATH, path) && suffixMatch(".txt", path)) {
 		self->entries = getCollection(path);
@@ -385,6 +392,19 @@ typedef struct Recent {
 static char* recent_alias = NULL;
 
 static int hasEmu(char* emu_name);
+
+static int isMediaPath(char* path) {
+	if (!prefixMatch(ROMS_PATH "/", path)) return 0;
+	char tag[MAX_PATH];
+	getEmuName(path, tag);
+	return exactMatch("MEDIA", tag);
+}
+
+static int isMovieFile(const char* path) {
+	const char* extension = strrchr(path, '.');
+	return extension && !strcasecmp(extension, ".mp4");
+}
+
 static Recent* Recent_new(char* path, char* alias) {
 	Recent* self = malloc(sizeof(Recent));
 
@@ -429,6 +449,8 @@ static int quit = 0;
 static int can_resume = 0;
 static int should_resume = 0; // set to 1 on BTN_RESUME but only if can_resume==1
 static int simple_mode = 0;
+static int lists_locked = 0;
+static int start_used = 0; // a Tools or brightness chord consumed this press
 // Rows a list shows. no-hints (Settings > Menu Hints Off) gives the footer's slot to one more row. That
 // fits wherever ROW_PITCH <= PILL_SIZE + PADDING, the footer plus the gap above it (every platform: the widest
 // pitch is the Brick Pro layout, 32 against 30 + 7). Set in
@@ -565,11 +587,14 @@ static int fitsPath(char* full_path, char* tail, char* name) {
 // cue_path and m3u_path are MAX_PATH, and every write into them is bounded: a path that doesn't fit is a file that
 // isn't there
 static int hasCue(char* dir_path, char* cue_path) { // NOTE: dir_path not rom_path
+	cue_path[0] = '\0';
+	if (isMediaPath(dir_path)) return 0;
 	char* tmp = strrchr(dir_path, '/') + 1; // folder name
 	if (snprintf(cue_path, MAX_PATH, "%s/%s.cue", dir_path, tmp) >= MAX_PATH) return 0;
 	return exists(cue_path);
 }
 static int hasM3u(char* rom_path, char* m3u_path) { // NOTE: rom_path not dir_path
+	if (isMediaPath(rom_path)) return 0;
 	// the m3u is named after the rom's folder, inside it: .../Game/Game.m3u
 	char dir_path[MAX_PATH];
 	snprintf(dir_path, sizeof(dir_path), "%s", rom_path);
@@ -696,6 +721,7 @@ static int hasRoms(char* dir_name) {
 		struct dirent *dp;
 		while((dp = readdir(dh)) != NULL) {
 			if (hide(dp->d_name)) continue;
+			if (exactMatch("MEDIA", emu_name) && dp->d_type != DT_DIR && !isMovieFile(dp->d_name)) continue;
 			has = 1;
 			break;
 		}
@@ -704,41 +730,59 @@ static int hasRoms(char* dir_name) {
 	// if (!has) printf("No roms for %s!\n", dir_name);
 	return has;
 }
+#define TOOLS_PATH SDCARD_PATH "/Tools/" PLATFORM
+#define SETTINGS_LAUNCH_PATH TOOLS_PATH "/Settings.pak/launch.sh"
+
 // Tools row, shared by the normal root and Focus Mode. hide-tools hides it but leaves the owner
 // escape hatch (SELECT+START at root opens Tools directly, handled in the main loop); simple mode
 // hides it with no hatch.
-static void addTools(Array* root) {
+static void addTools(Array* root, int focus_mode) {
+	if (simple_mode) return;
+	if (isRG28XX()) {
+		if (!focus_mode && exists(SETTINGS_LAUNCH_PATH))
+			Array_push(root, Entry_new(SDCARD_PATH "/Settings", ENTRY_PAK));
+		return;
+	}
 	int hide_tools = flagExists(HIDE_TOOLS_PATH);
-	char* tools_path = SDCARD_PATH "/Tools/" PLATFORM;
-	if (exists(tools_path) && !simple_mode && !hide_tools) Array_push(root, Entry_new(tools_path, ENTRY_DIR));
+	if (!hide_tools && exists(TOOLS_PATH)) Array_push(root, Entry_new(TOOLS_PATH, ENTRY_DIR));
 #ifdef PLATFORM_ALIAS
 	// community Tools paks publish under the scene's platform name (see getEmuPath, utils.c)
 	char* tools_alias_path = SDCARD_PATH "/Tools/" PLATFORM_ALIAS;
-	if (exists(tools_alias_path) && !simple_mode && !hide_tools) Array_push(root, Entry_new(tools_alias_path, ENTRY_DIR));
+	if (!hide_tools && exists(tools_alias_path)) Array_push(root, Entry_new(tools_alias_path, ENTRY_DIR));
 #endif
 }
 static Array* getRoot(void) {
 	Array* root = Array_new();
 
-	int no_favorites = flagExists(NO_FAVORITES_PATH); // card-root opt-out, same pattern as no-recents
-
-	// Focus Mode ("Five Game Handheld", after Retro Game Corps): with the focus flag set, the systems
-	// and Collections are replaced by the Favorites list. Recents and Tools keep their own switches
-	// (Dan, 2026-09-16: "allow showing Recents within Focus, because you can turn it off in settings"),
-	// so the pure five-game screen is Focus + Recents off + Tools hidden, and Settings stays reachable
-	// until the user hides Tools (its hatch still applies). A card-root FLAG, set by Settings > Favorites
-	// > Focus. Gated on hasFavorites() so an empty list falls through to the normal root, not a dead end.
-	if (!no_favorites && flagExists(FOCUS_PATH) && hasFavorites()) {
-		if (hasRecents()) Array_push(root, Entry_new(FAUX_RECENT_PATH, ENTRY_DIR));
-		Array* favorites = getFavorites();
-		for (int i=0; i<favorites->count; i++) Array_push(root, favorites->items[i]);
-		Array_free(favorites); // the entries now belong to root
-		addTools(root);
-		return root;
+	int focus_mode = flagExists(FOCUS_PATH);
+	if (focus_mode) {
+		ListName name;
+		Lists_focus(name);
+		Array* focus = getList(name);
+		if (focus->count) {
+			if (hasRecents()) Array_push(root, Entry_new(FAUX_RECENT_PATH, ENTRY_DIR));
+			for (int i = 0; i < focus->count; i++) Array_push(root, focus->items[i]);
+			Array_free(focus);
+			addTools(root, focus_mode);
+			return root;
+		}
+		Array_free(focus);
 	}
 
 	if (hasRecents()) Array_push(root, Entry_new(FAUX_RECENT_PATH, ENTRY_DIR));
-	if (!no_favorites && hasFavorites()) Array_push(root, Entry_new(FAUX_FAVORITE_PATH, ENTRY_DIR)); // Favorites row, under Recents
+	if (!flagExists(NO_LISTS_PATH)) {
+		Array_push(root, Entry_new(FAUX_FAVORITE_PATH, ENTRY_DIR));
+		ListName names[LIST_LIMIT];
+		int list_count = Lists_names(names);
+		for (int i = 1; i < list_count; i++) {
+			char path[MAX_PATH];
+			snprintf(path, sizeof(path), "%s%s", FAUX_LIST_PREFIX, names[i]);
+			Entry* entry = Entry_new(path, ENTRY_DIR);
+			free(entry->name);
+			entry->name = strdup(names[i]);
+			Array_push(root, entry);
+		}
+	}
 
 	Array* entries = Array_new();
 	DIR* dh = opendir(ROMS_PATH);
@@ -772,6 +816,13 @@ static Array* getRoot(void) {
 		}
 		Array_free(emus); // just free the array part, entries now owns emus entries
 		closedir(dh);
+	}
+
+	// The optional MEDIA pak supplies the album browser for the card's Music folder.
+	struct stat music;
+	if (hasEmu("MEDIA") && stat(MUSIC_PATH, &music) == 0 && S_ISDIR(music.st_mode)) {
+		Array_push(entries, Entry_new(MUSIC_PATH, ENTRY_MUSIC));
+		EntryArray_sort(entries);
 	}
 	
 	// copied/modded from Directory_index
@@ -847,7 +898,7 @@ static Array* getRoot(void) {
 	}
 	Array_free(entries); // root now owns entries' entries
 	
-	addTools(root);
+	addTools(root, focus_mode);
 	return root;
 }
 static Array* getRecents(void) {
@@ -869,46 +920,44 @@ static Array* getRecents(void) {
 	return entries;
 }
 
-// --- Favorites: auto-managed "Five Game" list, one SD-relative rom path per line (like recent.txt).
-// WRITTEN ONLY by minarch (Y in the in-game menu -> Favorites_toggle in utils.c); the launcher just
-// reads it and shows the row. No launcher-side toggle by design (Dan, 2026-09-16). ---
-static int hasFavorites(void) {
-	FILE* file = fopen(FAVORITE_PATH, "r");
-	if (!file) return 0;
-	int has = 0;
-	char line[MAX_PATH];
-	while (fgets(line,sizeof(line),file)!=NULL) {
-		normalizeNewline(line);
-		trimTrailingNewlines(line);
-		if (strlen(line)==0) continue;
-		char sd_path[MAX_PATH];
-		sprintf(sd_path, "%s%s", SDCARD_PATH, line);
-		if (exists(sd_path)) { has = 1; break; }
-	}
-	fclose(file);
-	return has;
+static int isTrackPath(const char* path) {
+	return !strncmp(path, MUSIC_PATH "/", sizeof(MUSIC_PATH)) && isMusicTrack(path);
 }
-static Array* getFavorites(void) {
+
+static int favoriteAvailable(char* path) {
+	if (isTrackPath(path) || isMediaPath(path)) {
+		struct stat file;
+		return (isTrackPath(path) || isMovieFile(path)) && hasEmu("MEDIA") &&
+			stat(path, &file) == 0 && S_ISREG(file.st_mode);
+	}
+	return exists(path);
+}
+
+static Array* getList(const char* name) {
 	Array* entries = Array_new();
-	FILE* file = fopen(FAVORITE_PATH, "r");
+	char path[MAX_PATH];
+	Lists_path(name, path);
+	FILE* file = fopen(path, "r");
 	if (file) {
 		char line[MAX_PATH];
-		while (fgets(line,sizeof(line),file)!=NULL) {
+		while (fgets(line, sizeof(line), file)) {
 			normalizeNewline(line);
 			trimTrailingNewlines(line);
-			if (strlen(line)==0) continue;
+			if (line[0] != '/' || strstr(line, "/../") || suffixMatch("/..", line)) continue;
 			char sd_path[MAX_PATH];
-			sprintf(sd_path, "%s%s", SDCARD_PATH, line);
-			if (exists(sd_path)) {
-				int type = suffixMatch(".pak", sd_path) ? ENTRY_PAK : ENTRY_ROM;
+			if (snprintf(sd_path, sizeof(sd_path), "%s%s", SDCARD_PATH, line) >= (int)sizeof(sd_path)) continue;
+			if (favoriteAvailable(sd_path)) {
+				int type = isTrackPath(sd_path) ? ENTRY_TRACK :
+					suffixMatch(".pak", sd_path) ? ENTRY_PAK : ENTRY_ROM;
 				Array_push(entries, Entry_new(sd_path, type));
 			}
 		}
 		fclose(file);
 	}
-	EntryArray_sort(entries); // alphabetical, so the L1/R1 alpha index is valid in the row and the Focus root
+	EntryArray_sort(entries);
 	return entries;
 }
+
 static Array* getCollection(char* path) {
 	Array* entries = Array_new();
 	FILE* file = fopen(path, "r");
@@ -999,6 +1048,8 @@ static int getFirstDisc(char* m3u_path, char* disc_path) { // based on getDiscs(
 }
 
 static void addEntries(Array* entries, char* path) {
+	int media = isMediaPath(path);
+	int hide_settings = exactMatch(path, TOOLS_PATH) && flagExists(FOCUS_PATH);
 	DIR *dh = opendir(path);
 	if (dh!=NULL) {
 		struct dirent *dp;
@@ -1008,11 +1059,13 @@ static void addEntries(Array* entries, char* path) {
 		tmp = full_path + strlen(full_path);
 		while((dp = readdir(dh)) != NULL) {
 			if (hide(dp->d_name)) continue;
+			if (hide_settings && exactMatch(dp->d_name, "Settings.pak")) continue;
 			if (!fitsPath(full_path, tmp, dp->d_name)) continue;
 			// Input is a button tester, a diagnostic: dev cards only (Dan, 2026-09-16, "Tools is getting messy")
 			if (exactMatch(dp->d_name, "Input.pak") && !flagExists(DEVMODE_PATH)) continue;
 			strcpy(tmp, dp->d_name);
 			int is_dir = dp->d_type==DT_DIR;
+			if (media && (is_dir ? suffixMatch(".pak", dp->d_name) : !isMovieFile(dp->d_name))) continue;
 			int type;
 			if (is_dir) {
 				// TODO: this should make sure launch.sh exists
@@ -1198,7 +1251,7 @@ static void readyResumePath(char* rom_path, int type) {
 	char path[MAX_PATH];
 	snprintf(path, sizeof(path), "%s", rom_path);
 	
-	if (!prefixMatch(ROMS_PATH, path)) return;
+	if (!prefixMatch(ROMS_PATH, path) || isMediaPath(path)) return;
 	
 	char auto_path[MAX_PATH];
 	if (type==ENTRY_DIR) {
@@ -1248,7 +1301,7 @@ static int autoResume(void) {
 	// make sure rom still exists
 	char sd_path[MAX_PATH];
 	sprintf(sd_path, "%s%s", SDCARD_PATH, path);
-	if (!exists(sd_path)) return 0;
+	if (!exists(sd_path) || isMediaPath(sd_path)) return 0;
 	
 	// make sure emu still exists
 	char emu_name[MAX_PATH];
@@ -1290,9 +1343,29 @@ static void openPak(char* path) {
 	}
 	queueNext(cmd);
 }
+static void openSettings(char* last) {
+	if (simple_mode || !exists(SETTINGS_LAUNCH_PATH)) return;
+	char cmd[QUOTED_MAX];
+	if (!shellQuote(SETTINGS_LAUNCH_PATH, cmd, sizeof(cmd))) return;
+	saveLast(last);
+	queueNext(cmd);
+}
+static int settingsShortcut(void) {
+	if (PAD_justPressed(BTN_START)) start_used = 0;
+	if (BTN_MOD_BRIGHTNESS == BTN_START && PAD_isPressed(BTN_START) &&
+		PAD_isPressed(BTN_MOD_PLUS | BTN_MOD_MINUS)) start_used = 1;
+	// Wait for release so the hidden Tools chord can be pressed in either order.
+	if (!PAD_justReleased(BTN_START) || start_used) return 0;
+	Entry* entry = top->entries->count ? top->entries->items[top->selected] : NULL;
+	openSettings(entry ? entry->path : top->path);
+	return quit;
+}
 static void openRom(char* path, char* last) {
 	LOG_info("openRom(%s,%s)\n", path, last);
 	
+	int media = isMediaPath(path);
+	if (media && (!isMovieFile(path) || !hasEmu("MEDIA"))) return;
+
 	char sd_path[MAX_PATH];
 	strcpy(sd_path, path);
 	
@@ -1309,7 +1382,7 @@ static void openRom(char* path, char* last) {
 	char emu_name[MAX_PATH];
 	getEmuName(sd_path, emu_name);
 	
-	if (should_resume) {
+	if (!media && should_resume) {
 		char slot[16];
 		getFile(slot_path, slot, 16);
 		putFile(RESUME_SLOT_PATH, slot);
@@ -1334,7 +1407,7 @@ static void openRom(char* path, char* last) {
 			}
 		}
 	}
-	else putInt(RESUME_SLOT_PATH,8); // resume hidden default state
+	else if (!media) putInt(RESUME_SLOT_PATH,8); // resume hidden default state
 	
 	char emu_path[MAX_PATH];
 	getEmuPath(emu_name, emu_path);
@@ -1364,8 +1437,7 @@ static void openDirectory(char* path, int auto_launch) {
 	
 	char m3u_path[MAX_PATH];
 	strcpy(m3u_path, auto_path);
-	char* tmp = strrchr(m3u_path, '.') + 1; // extension
-	if (suffixMatch(".cue", m3u_path)) strcpy(tmp, "m3u"); // replace with m3u
+	if (suffixMatch(".cue", m3u_path)) strcpy(strrchr(m3u_path, '.') + 1, "m3u");
 	else m3u_path[0] = '\0'; // (the cue path didn't fit, so neither does the m3u's)
 	if (m3u_path[0] && exists(m3u_path) && auto_launch) {
 		auto_path[0] = '\0';
@@ -1419,22 +1491,35 @@ static void Entry_open(Entry* self) {
 		openRom(self->path, last);
 	}
 	else if (self->type==ENTRY_PAK) {
-		openPak(self->path);
+		if (isRG28XX() && exactMatch(self->path, SDCARD_PATH "/Settings")) openSettings(self->path);
+		else openPak(self->path);
 	}
 	else if (self->type==ENTRY_DIR) {
 		openDirectory(self->path, 1);
+	}
+	else if (self->type==ENTRY_MUSIC || self->type==ENTRY_TRACK) {
+		char emu_path[MAX_PATH];
+		char quoted[QUOTED_MAX];
+		getEmuPath("MEDIA", emu_path);
+		if (!exists(emu_path) || !shellQuote(emu_path, quoted, sizeof(quoted))) return;
+
+		char cmd[CMD_MAX];
+		if (self->type == ENTRY_TRACK) {
+			char track[QUOTED_MAX];
+			if (!shellQuote(self->path, track, sizeof(track))) return;
+			snprintf(cmd, sizeof(cmd), "%s %s", quoted, track);
+		}
+		else snprintf(cmd, sizeof(cmd), "%s --music", quoted);
+		saveLast(self->path);
+		queueNext(cmd);
 	}
 }
 
 ///////////////////////////////////////
 
 static void saveLast(char* path) {
-	// special case for recently played, and for Favorites (Dan, 2026-09-16: quitting a game opened
-	// from Favorites returns to Favorites, exactly like Recents)
-	if (exactMatch(top->path, FAUX_RECENT_PATH) || exactMatch(top->path, FAUX_FAVORITE_PATH)) {
-		// NOTE: that we don't have to save the file because
-		// your most recently played game will always be at
-		// the top which is also the default selection
+	// Keep the current list open after returning from an item.
+	if (exactMatch(top->path, FAUX_RECENT_PATH) || exactMatch(top->path, FAUX_FAVORITE_PATH) || prefixMatch(FAUX_LIST_PREFIX, top->path)) {
 		path = top->path;
 	}
 	putFile(LAST_PATH, path);
@@ -1486,7 +1571,7 @@ static void loadLast(void) { // call after loading root directory
 							top->start = top->end - row_count;
 						}
 					}
-					if (last->count==0 && !exactMatch(entry->path, FAUX_RECENT_PATH) && !exactMatch(entry->path, FAUX_FAVORITE_PATH) && !(!exactMatch(entry->path, COLLECTIONS_PATH) && prefixMatch(COLLECTIONS_PATH, entry->path))) break; // don't show contents of auto-launch dirs (the faux lists ARE the destination)
+					if (last->count==0 && !exactMatch(entry->path, FAUX_RECENT_PATH) && !exactMatch(entry->path, FAUX_FAVORITE_PATH) && !prefixMatch(FAUX_LIST_PREFIX, entry->path) && !(!exactMatch(entry->path, COLLECTIONS_PATH) && prefixMatch(COLLECTIONS_PATH, entry->path))) break; // don't show contents of auto-launch dirs (the faux lists ARE the destination)
 				
 					if (entry->type==ENTRY_DIR) {
 						openDirectory(entry->path, 0);
@@ -1651,6 +1736,7 @@ int main (int argc, char *argv[]) {
 	if (autoResume()) return 0; // nothing to do
 	
 	simple_mode = exists(SIMPLE_MODE_PATH);
+	lists_locked = flagExists(LOCK_LISTS_PATH);
 
 	LOG_info("MinUI\n");
 	InitSettings();
@@ -1736,6 +1822,8 @@ int main (int argc, char *argv[]) {
 		int is_online = PLAT_isOnline();
 		if (was_online!=is_online) dirty = 1;
 		was_online = is_online;
+
+		if (settingsShortcut()) break;
 		
 		if (show_version) {
 			if (PAD_justPressed(BTN_B) || PAD_tappedMenu(now)) {
@@ -1838,12 +1926,12 @@ int main (int argc, char *argv[]) {
 			// first and rejected on-device: api.c shows the brightness HUD whenever the MENU modifier
 			// is held 250ms (tg5040/h700/MMP Plus). SELECT and START are plain buttons there; only the
 			// original Miyoo Mini uses them as modifiers, where this flashes its HUD briefly (D66).
-			if (exactMatch(top->path, SDCARD_PATH) && !simple_mode // simple mode is the lockdown: no hatch (D66)
+			if (!isRG28XX() && exactMatch(top->path, SDCARD_PATH) && !simple_mode // simple mode is the lockdown: no hatch (D66)
 				&& flagExists(HIDE_TOOLS_PATH)
 				&& ((PAD_isPressed(BTN_SELECT) && PAD_justPressed(BTN_START)) || (PAD_isPressed(BTN_START) && PAD_justPressed(BTN_SELECT)))) {
-				char* tp = SDCARD_PATH "/Tools/" PLATFORM;
-				if (exists(tp)) {
-					openDirectory(tp, 0);
+				if (exists(TOOLS_PATH)) {
+					start_used = 1;
+					openDirectory(TOOLS_PATH, 0);
 					total = top->entries->count;
 					selected = 0;
 					dirty = 1;
@@ -1889,6 +1977,22 @@ int main (int argc, char *argv[]) {
 				Entry_open(top->entries->items[top->selected]);
 				dirty = 1;
 			}
+			else if (!lists_locked && total > 0 && PAD_justPressed(BTN_Y) && (!show_setting || GetHDMI())) {
+				Entry* entry = top->entries->items[top->selected];
+				if (entry->type == ENTRY_ROM || entry->type == ENTRY_TRACK) {
+					char m3u[MAX_PATH];
+					char* path = entry->type == ENTRY_ROM && hasM3u(entry->path, m3u) ? m3u : entry->path;
+					int changed = GFX_editLists(screen, path, 0, NULL, NULL, settingsShortcut);
+					if (quit) break;
+					if (changed > 0) {
+						saveLast(entry->path);
+						Menu_quit();
+						Menu_init();
+						total = top->entries->count;
+					}
+					dirty = 1;
+				}
+			}
 			else if (total>0 && PAD_justPressed(BTN_A)) {
 				Entry_open(top->entries->items[top->selected]);
 				total = top->entries->count;
@@ -1908,46 +2012,15 @@ int main (int argc, char *argv[]) {
 		if (dirty) {
 			GFX_clear(screen);
 			
-			int ox;
-			int oy;
-			
-			// simple thumbnail support a thumbnail for a file or folder named NAME.EXT needs a corresponding /.res/NAME.EXT.png 
-			// that is no bigger than platform FIXED_HEIGHT x FIXED_HEIGHT
-			int had_thumb = 0;
-			if (!show_version && !show_clear && total>0) {
+			SDL_Rect artwork_rect = {0};
+			if (!show_version && !show_clear && total > 0) {
 				Entry* entry = top->entries->items[top->selected];
-				char res_path[MAX_PATH];
-				
-				char res_root[MAX_PATH];
-				strcpy(res_root, entry->path);
-				
-				char tmp_path[MAX_PATH];
-				strcpy(tmp_path, entry->path);
-				char* res_name = strrchr(tmp_path, '/') + 1;
-
-				char* tmp = strrchr(res_root, '/');
-				tmp[0] = '\0';
-				
-				sprintf(res_path, "%s/.res/%s.png", res_root, res_name);
-				// NO logging here: this runs on every menu redraw (i.e. every button press), and
-				// stdout is redirected to a file ON THE SD CARD by MinUI.pak/launch.sh — so a
-				// debug line here is an SD write per keypress, for a path that usually does not
-				// even exist. Card wear and I/O for nothing.
-				if (exists(res_path)) {
-					// IMG_Load returns NULL on a corrupt/unsupported file, and the old code
-					// dereferenced it immediately (thumb->w) — a guaranteed crash on any bad PNG.
-					SDL_Surface* thumb = IMG_Load(res_path);
-					if (thumb) {
-						had_thumb = 1;
-						ox = MAX(FIXED_WIDTH - FIXED_HEIGHT, (FIXED_WIDTH - thumb->w));
-						oy = (FIXED_HEIGHT - thumb->h) / 2;
-						SDL_BlitSurface(thumb, NULL, screen, &(SDL_Rect){ox,oy});
-						SDL_FreeSurface(thumb);
-					}
-					else LOG_info("thumbnail: IMG_Load failed for %s: %s\n", res_path, IMG_GetError());
-				}
+				SDL_Surface* artwork = GFX_loadArtwork(entry->path, 0);
+				int footer = menu_hints || show_setting ? PILL_SIZE : 0;
+				artwork_rect = GFX_blitArtwork(artwork, screen, screen->h - SCALE1(PADDING + footer));
+				SDL_FreeSurface(artwork);
 			}
-			
+
 			int ow = GFX_blitHardwareGroup(screen, show_setting);
 			
 			if (show_clear) {
@@ -2029,9 +2102,7 @@ int main (int argc, char *argv[]) {
 				}
 				SDL_BlitSurface(version, NULL, screen, &(SDL_Rect){(screen->w-version->w)/2,(screen->h-version->h)/2});
 				
-				// buttons (duped and trimmed from below)
 				if (show_setting && !GetHDMI()) GFX_blitHardwareHints(screen, show_setting);
-				else GFX_blitButtonGroup((char*[]){ BTN_SLEEP==BTN_POWER?"POWER":"MENU","SLEEP",  NULL }, 0, screen, 0);
 				
 				GFX_blitButtonGroup((char*[]){ "B","BACK",  NULL }, 0, screen, 1);
 			}
@@ -2046,9 +2117,13 @@ int main (int argc, char *argv[]) {
 						Entry* entry = top->entries->items[i];
 						char* entry_name = entry->name;
 						char* entry_unique = entry->unique;
-						int available_width = (had_thumb && j!=selected_row ? ox : screen->w) - SCALE1(PADDING * 2);
-						if (i==top->start && !(had_thumb && j!=selected_row)) available_width -= ow; // 
-					
+						int row_y = SCALE1(PADDING + j * ROW_PITCH);
+						int available_width = screen->w - SCALE1(PADDING * 2);
+						if (i == top->start) available_width -= ow;
+						if (artwork_rect.w && row_y + SCALE1(PILL_SIZE) > artwork_rect.y &&
+							row_y < artwork_rect.y + artwork_rect.h)
+							available_width = MIN(available_width, artwork_rect.x - SCALE1(PADDING * 2));
+
 						SDL_Color text_color = COLOR_WHITE;
 					
 						trimSortingMeta(&entry_name);
@@ -2108,11 +2183,13 @@ int main (int argc, char *argv[]) {
 					if (can_resume) GFX_blitButtonGroup((char*[]){ "Y","CLEAR", "X","RESUME", NULL }, 0, screen, 0);
 					else GFX_blitButtonGroup((char*[]){ "Y","CLEAR", NULL }, 0, screen, 0);
 				}
+				else if (!lists_locked && total > 0 && (((Entry*)top->entries->items[top->selected])->type == ENTRY_ROM ||
+					((Entry*)top->entries->items[top->selected])->type == ENTRY_TRACK))
+					GFX_blitButtonGroup(can_resume ? (char*[]){"Y", "LISTS", "X", "RESUME", NULL} :
+						(char*[]){"Y", "LISTS", NULL}, 0, screen, 0);
 				else if (can_resume) GFX_blitButtonGroup((char*[]){ "X","RESUME",  NULL }, 0, screen, 0);
-				else GFX_blitButtonGroup((char*[]){
-					BTN_SLEEP==BTN_POWER?"POWER":"MENU",
-					BTN_SLEEP==BTN_POWER||simple_mode?"SLEEP":"INFO",
-					NULL }, 0, screen, 0);
+				else if (BTN_SLEEP != BTN_POWER && !simple_mode)
+					GFX_blitButtonGroup((char*[]){ "MENU", "INFO", NULL }, 0, screen, 0);
 			
 				if (total==0) {
 					if (stack->count>1) {

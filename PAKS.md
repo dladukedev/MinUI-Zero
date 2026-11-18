@@ -104,3 +104,59 @@ But if a binary takes more than one second to initialize you might need to just 
 # Caveats
 
 MinUI currently only supports the RGB565 pixel format and does not implement the OpenGL libretro APIs. It may be possible to use the stock firmware's retroarch instead of MinUI's minarch to run certain cores but that is left as an exercise for the reader.
+## Native Media Player for H700
+
+The optional H700 Media Player uses MinUI Zero's display, controls, settings and named lists.
+It installs on the card and adds Music to the main list. Initial validation
+targets the RG28XX. Other platforms need their own playback runtime and hardware validation.
+
+### Build and install
+
+Use the H700 toolchain and an aarch64 libmpv build for the H700 Zero userland,
+with software rendering, ALSA, and FFmpeg decoding for H.264, AAC, ALAC, MP3 and FLAC.
+The libmpv 0.35.1 from the RG28XX MustardOS 2601.0 Jacaranda donor works in an ARM64
+playback smoke test. Set
+`H700_MPV_SDK` to a directory containing `include/mpv/client.h`, `include/mpv/render.h`,
+and a flat `runtime/` directory with `libmpv.so.2` and its dependencies that are absent
+from Zero. Include each library under the SONAME the loader requests. Use the same
+runtime build for all codec libraries, and use Zero's existing system SDL and ALSA.
+Only the optional build takes this SDK as input.
+
+Run `make h700-media H700_MPV_SDK=/absolute/path/to/sdk`. Copy the `Emus` folder
+from `workspace/all/media/build/h700/` onto the card. Use a Zero launcher built
+from this tree for the media-specific filtering and launch behavior. If you installed
+the earlier Music shortcut, remove its `Tools/h700/Music.pak` folder from the card.
+
+### Use
+
+- Put MP4 files in `Roms/Movies (MEDIA)/`. Movies appears alongside the game systems.
+  Start with H.264/AAC at 480p.
+- In playback, **A** pauses or resumes, **Left/Right** seek, and a tap of **M** returns to MinUI.
+  While paused, **Y** opens list membership. Choose a list under **Settings → Focus List**
+  and turn **Focus** on to show that list on the main menu.
+- Put music in `Music/Album Name/` and open **Music** in the main list. Select an album
+  to play its MP3, FLAC, or M4A (AAC or Apple Lossless) tracks in numbered filename order.
+  Now Playing shows cover art, track tags, and elapsed and total time. **L1/R1** change tracks,
+  **Y** edits the current track's lists while paused, and **B** returns to albums.
+
+### Artwork
+
+Movie posters use the same sidecar layout as game artwork. Put the image in a `.res` folder
+beside the content and keep its full filename, for example
+`Roms/Movies (MEDIA)/.res/Example.mp4.jpg` or
+`Roms/Game Boy (GB)/.res/Example.gb.png`. The launcher accepts PNG, JPG and JPEG.
+
+Music looks inside each album folder for `cover.png`, `cover.jpg`, `cover.jpeg` or
+`cover.jpb`. A `.jpb` file can contain JPEG data. Artwork appears in the lower-right
+corner of the lists, including Favorites and Focus for games and movies.
+
+### RG28XX BaseOS development install
+
+Run `sh tools/install-rg28xx-baseos.sh /path/to/BASEOS` from the source checkout with its
+development ZIP staged in `.notes/2026-11-17-baseos-zip/`. The script copies the owner's
+`pico8_64` and `pico8.dat` from the local Raspberry Pi distribution. A second argument
+can specify that directory. Put `.p8` or `.p8.png` carts in `Roms/Pico-8 (P8)/`.
+
+Tap **M** to exit a game on the RG28XX. On libretro games, hold **M** for half a second and
+release it to open the in-game menu. Native PICO-8 keeps its own settings and saves under
+`Saves/P8/native/`.

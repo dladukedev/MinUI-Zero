@@ -25,6 +25,7 @@ trap 'rm -rf "$OUT"' EXIT
 	awk '/^static int Config_parseVersion\(/,/^}/' "$SRC"
 	awk '/^static int Config_shouldDropStale\(/,/^}/' "$SRC"
 	awk '/^static int Config_getValue\(/,/^}/' "$SRC"
+	awk '/^static int Config_hasOldPico8Bindings\(/,/^}/' "$SRC"
 } > "$OUT/cfg_migrate_extracted.h"
 
 for SYM in CFG_VERSION_KEY CFG_STALE_MAX CfgStaleKey cfg_stale_keys cfg_stale_shipped \

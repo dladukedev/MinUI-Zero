@@ -1908,7 +1908,7 @@ static void Config_quit(void) {
 //
 // Add an entry when a shipped default changes in a way a stale save would defeat, and bump
 // CFG_VERSION to match. Keep the list SHORT — every entry discards a player's setting once.
-#define CFG_VERSION 1
+#define CFG_VERSION 3
 #define CFG_VERSION_KEY "minarch_cfg_version"
 #define CFG_STALE_MAX 8
 typedef struct CfgStaleKey {
@@ -1950,9 +1950,16 @@ static int Config_parseVersion(const char* value) {
 }
 
 // The whole drop decision, in one place so the frontend and core loops cannot drift.
-static int Config_shouldDropStale(int stale_i, int user_version) {
+static int Config_shouldDropStale(int stale_i, int user_version, const char* value) {
 	if (stale_i < 0 || stale_i >= CFG_STALE_MAX) return 0;
 	const CfgStaleKey* e = &cfg_stale_keys[stale_i];
+#if defined(GOV_PLATFORM_H700)
+	// v2: the H700 GBA paks moved from Native to Aspect. Preserve other saved choices.
+	if (!strcmp(e->key, "minarch_screen_scaling") && !strcmp(cfg_stale_shipped[stale_i], "Aspect"))
+		return user_version < 2 && !strcmp(value, "Native");
+#else
+	(void)value;
+#endif
 	if (user_version >= e->version) return 0;       // save is current for THIS entry
 	if (!cfg_stale_shipped[stale_i][0]) return 0;   // nothing shipped to replace it with
 	return !strcmp(cfg_stale_shipped[stale_i], e->to);
@@ -1976,7 +1983,7 @@ static void Config_readOptionsString(char* cfg, int is_user, int user_version) {
 			// Record what the SHIPPED chain says; later shipped files override earlier ones, which
 			// is exactly the resolution order we need to compare against.
 			if (!is_user) snprintf(cfg_stale_shipped[stale_i], sizeof(cfg_stale_shipped[stale_i]), "%s", value);
-			else if (Config_shouldDropStale(stale_i, user_version)) {
+			else if (Config_shouldDropStale(stale_i, user_version, value)) {
 				// Say so — same reason as the locked case below. A dropped line that IS in the
 				// file otherwise sends anyone debugging chasing a setting that looks applied and
 				// is not.
@@ -2010,7 +2017,7 @@ static void Config_readOptionsString(char* cfg, int is_user, int user_version) {
 		int stale_i = Config_staleIndex(option->key);
 		if (stale_i >= 0 && stale_i < CFG_STALE_MAX) {
 			if (!is_user) snprintf(cfg_stale_shipped[stale_i], sizeof(cfg_stale_shipped[stale_i]), "%s", value);
-			else if (Config_shouldDropStale(stale_i, user_version)) {
+			else if (Config_shouldDropStale(stale_i, user_version, value)) {
 				LOG_info("migrating saved cfg (v%d -> v%d): dropping %s = %s (shipped says %s)\n",
 					user_version, CFG_VERSION, option->key, value, cfg_stale_shipped[stale_i]);
 				continue;
@@ -2023,7 +2030,18 @@ static void Config_readOptionsString(char* cfg, int is_user, int user_version) {
 		OptionList_setOptionValue(&config.core, option->key, value);
 	}
 }
-static void Config_readControlsString(char* cfg) {
+static int Config_hasOldPico8Bindings(char* shipped, char* saved) {
+	if (!shipped || !saved) return 0;
+	char value[256];
+	if (Config_getValue(saved, CFG_VERSION_KEY, value, NULL) && Config_parseVersion(value) >= 3) return 0;
+	// Migrate the old pair together so a custom A or B mapping keeps both of its bindings.
+	return Config_getValue(shipped, "bind A Button", value, NULL) && !strcmp(value, "B:A") &&
+		Config_getValue(shipped, "bind B Button", value, NULL) && !strcmp(value, "A:B") &&
+		Config_getValue(saved, "bind A Button", value, NULL) && !strcmp(value, "A") &&
+		Config_getValue(saved, "bind B Button", value, NULL) && !strcmp(value, "B");
+}
+
+static void Config_readControlsString(char* cfg, int migrate_pico8) {
 	if (!cfg) return;
 
 	LOG_info("Config_readControlsString\n");
@@ -2035,6 +2053,7 @@ static void Config_readControlsString(char* cfg) {
 		ButtonMapping* mapping = &config.controls[i];
 		sprintf(key, "bind %s", mapping->name);
 		sprintf(value, "NONE");
+		if (migrate_pico8 && (!strcmp(key, "bind A Button") || !strcmp(key, "bind B Button"))) continue;
 		
 		if (!Config_getValue(cfg, key, value, NULL)) continue;
 		if ((tmp = strrchr(value, ':'))) *tmp = '\0'; // this is a binding artifact in default.cfg, ignore
@@ -2175,8 +2194,9 @@ static void Config_readOptions(void) {
 	// screen_scaling = SCALE_NATIVE; // TODO: tmp
 }
 static void Config_readControls(void) {
-	Config_readControlsString(config.default_cfg);
-	Config_readControlsString(config.user_cfg);
+	int migrate_pico8 = !strcmp(core.tag, "P8") && Config_hasOldPico8Bindings(config.default_cfg, config.user_cfg);
+	Config_readControlsString(config.default_cfg, 0);
+	Config_readControlsString(config.user_cfg, migrate_pico8);
 }
 
 typedef struct ConfigBuffer {
@@ -2691,6 +2711,10 @@ static void zero_ftv2_core_leave(int parked) {
 // On the plain path this runs from the libretro input_poll callback. At depth-2 it runs on
 // MAIN before a grant; core entries below route through the parked service channel.
 static void input_tick(void) {
+	static int menu_exit = -1;
+	static uint32_t menu_pressed_at;
+	static int menu_pressed;
+	if (menu_exit < 0) menu_exit = isRG28XX();
 	PAD_poll();
 
 	int show_setting = 0;
@@ -2699,6 +2723,8 @@ static void input_tick(void) {
 	// I _think_ this can stay as is...
 	if (PAD_justPressed(BTN_MENU)) {
 		ignore_menu = 0;
+		menu_pressed = 1;
+		menu_pressed_at = SDL_GetTicks();
 	}
 	if (PAD_isPressed(BTN_MENU) && (PAD_isPressed(BTN_PLUS) || PAD_isPressed(BTN_MINUS))) {
 		ignore_menu = 1;
@@ -2780,7 +2806,11 @@ static void input_tick(void) {
 		}
 	}
 	
-	if (!ignore_menu && PAD_justReleased(BTN_MENU)) {
+	if (!ignore_menu && PAD_justReleased(BTN_MENU) && menu_exit && menu_pressed &&
+		SDL_GetTicks() - menu_pressed_at < 500) {
+		quit = 1;
+	}
+	else if (!ignore_menu && PAD_justReleased(BTN_MENU)) {
 		show_menu = 1;
 		
 		if (thread_video) {
@@ -2792,6 +2822,8 @@ static void input_tick(void) {
 		}
 	}
 	
+	if (PAD_justReleased(BTN_MENU)) menu_pressed = 0;
+
 	// TODO: figure out how to ignore button when MENU+button is handled first
 	// TODO: array size of LOCAL_ whatever that macro is
 	// TODO: then split it into two loops
@@ -3797,7 +3829,8 @@ static void selectScaler(int src_w, int src_h, int src_p) {
 	// MIYOOMINI IS NO LONGER HERE: it composites the pattern with MI_GFX after the present scale
 	// (platform.c fx_*), so it wants the CHEAP geometry back — a panel-sized surface meant the CPU
 	// scaled every pixel in software, which is the ~45%-vs-25% regression Dan measured on 2026-09-08.
-	if (screen_effect != EFFECT_NONE) render_fit = 1;
+	// BaseOS uses fbdev, which centers or clips an oversized surface at 1:1.
+	if (screen_effect != EFFECT_NONE || getenv("ZERO_H700_BASEOS")) render_fit = 1;
 #endif
 	
 	if (downsample) buffer_realloc(src_w,src_h,src_p);
@@ -5312,7 +5345,7 @@ static int Menu_options(MenuList* list) {
 	OptionSaveChanges_updateDesc();
 	
 	int defer_menu = false;
-	while (show_options) {
+	while (show_options && !quit) {
 		if (await_input) {
 			defer_menu = true;
 			list->on_confirm(list, selected);
@@ -5388,8 +5421,11 @@ static int Menu_options(MenuList* list) {
 			}
 		}
 		
-		// uint32_t now = SDL_GetTicks();
-		if (PAD_justPressed(BTN_B)) { // || PAD_tappedMenu(now)
+		if (isRG28XX() && !defer_menu && PAD_tappedMenu(SDL_GetTicks())) {
+			quit = 1;
+			break;
+		}
+		if (PAD_justPressed(BTN_B)) {
 			show_options = 0;
 		}
 		else if (PAD_justPressed(BTN_A)) {
@@ -5788,9 +5824,9 @@ static void Menu_scale(SDL_Surface* src, SDL_Surface* dst) {
 	}
 	
 #if defined(GOV_PLATFORM_H700)
-	if (screen_effect != EFFECT_NONE &&
+	if ((screen_effect != EFFECT_NONE || getenv("ZERO_H700_BASEOS")) &&
 	    (scaling == SCALE_ASPECT || scaling == SCALE_FULLSCREEN)) {
-		// The effect path already has a panel-space rectangle. Reuse it for the
+		// The final-size scaler already has a panel-space rectangle. Reuse it for the
 		// menu/thumbnail instead of snapping the width to a different multiple of 8.
 		rx = renderer.dst_x * dw / DEVICE_WIDTH;
 		ry = renderer.dst_y * dh / DEVICE_HEIGHT;
@@ -6037,6 +6073,7 @@ static char* getAlias(char* path, char* alias) {
 }
 
 static void Menu_loop(void) {
+	int lists_locked = flagExists(LOCK_LISTS_PATH);
 	menu.bitmap = SDL_CreateRGBSurfaceFrom(renderer.src, renderer.true_w, renderer.true_h, FIXED_DEPTH, renderer.src_p, RGBA_MASK_565);
 	// LOG_info("Menu_loop:menu.bitmap %ix%i\n", menu.bitmap->w,menu.bitmap->h);
 	
@@ -6106,7 +6143,7 @@ static void Menu_loop(void) {
 	int preview_slot = -1;
 	int preview_valid = 0;
 	
-	while (show_menu) {
+	while (show_menu && !quit) {
 		GFX_startFrame();
 		uint32_t now = SDL_GetTicks();
 
@@ -6153,17 +6190,27 @@ static void Menu_loop(void) {
 			Menu_updateState();
 		}
 		
-		// Favorites: Y here favorites or unfavorites THE GAME BEING PLAYED (Dan, 2026-09-16). Doing it
-		// from the pause menu keeps it a deliberate act on this game, not a stray press on a launcher
-		// row. The footer label flips (FAVORITE <-> FAVORITED) and the title gains a star, which is the only feedback needed.
-		if (PAD_justPressed(BTN_Y) && !flagExists(NO_FAVORITES_PATH)) {
-			// a multi-disc game is ONE favorite, keyed by its .m3u: game.path is the current disc and changes on a
-			// swap, which hid the star on disc 2 and added a second entry (audit 2026-09-24)
-			Favorites_toggle(game.m3u_path[0] ? game.m3u_path : game.path);
+		if (!lists_locked && PAD_justPressed(BTN_Y)) {
+			// Use the playlist as the identity for every disc of a multi-disc game.
+			if (GFX_editLists(screen, game.m3u_path[0] ? game.m3u_path : game.path,
+				isRG28XX(), Menu_beforeSleep, Menu_afterSleep, NULL) < 0) {
+				status = STATUS_QUIT;
+				show_menu = 0;
+				quit = 1;
+				break;
+			}
 			dirty = 1;
+			continue;
 		}
 
-		if (PAD_justPressed(BTN_B) || (BTN_WAKE!=BTN_MENU && PAD_tappedMenu(now))) {
+		int menu_tap = BTN_WAKE != BTN_MENU && PAD_tappedMenu(now);
+		if (menu_tap && isRG28XX()) {
+			status = STATUS_QUIT;
+			show_menu = 0;
+			quit = 1;
+			break;
+		}
+		if (PAD_justPressed(BTN_B) || menu_tap) {
 			status = STATUS_CONT;
 			show_menu = 0;
 		}
@@ -6247,7 +6294,7 @@ static void Menu_loop(void) {
 			// a favorited game carries a star before its name, and the Y pill reads FAVORITED (Dan, 2026-09-23). The star is U+2605, added to our font by
 			// tools/add-star-glyph.py (SDL_ttf has no fallback font).
 			char titled[260];
-			if (!flagExists(NO_FAVORITES_PATH) && Favorites_has(game.m3u_path[0] ? game.m3u_path : game.path)) snprintf(titled, sizeof(titled), "\xe2\x98\x85 %s", rom_name);
+			if (Favorites_has(game.m3u_path[0] ? game.m3u_path : game.path)) snprintf(titled, sizeof(titled), "\xe2\x98\x85 %s", rom_name);
 			else snprintf(titled, sizeof(titled), "%s", rom_name);
 			int text_width = GFX_truncateText(font.large, titled, display_name, max_width, SCALE1(BUTTON_PADDING*2));
 			max_width = MIN(max_width, text_width);
@@ -6272,9 +6319,7 @@ static void Menu_loop(void) {
 			SDL_FreeSurface(text);
 
 			if (show_setting && !GetHDMI()) GFX_blitHardwareHints(screen, show_setting);
-			else if (!flagExists(NO_FAVORITES_PATH)) // Y favorites the running game; the label doubles as its state
-				GFX_blitButtonGroup((char*[]){ "Y", Favorites_has(game.m3u_path[0] ? game.m3u_path : game.path) ? "FAVORITED" : "FAVORITE", NULL }, 0, screen, 0); // positive wording (Dan): the pill states where you are, Y still toggles; FAVORITED restored beside the star (Dan, 2026-09-23)
-			else GFX_blitButtonGroup((char*[]){ BTN_SLEEP==BTN_POWER?"POWER":"MENU","SLEEP", NULL }, 0, screen, 0);
+			else if (!lists_locked) GFX_blitButtonGroup((char*[]){"Y", "LISTS", NULL}, 0, screen, 0);
 			GFX_blitButtonGroup((char*[]){ "B","BACK", "A","OKAY", NULL }, 1, screen, 1);
 			
 			// list

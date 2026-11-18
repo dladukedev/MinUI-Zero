@@ -1,7 +1,7 @@
 #!/bin/sh
 # Self-running device test suite for the Miyoo Mini Plus.
 #
-#   sh tools/mmp-autotest.sh [user@host[:port]]
+#   sh tools/mmp-autotest.sh <user@host[:port]>
 #
 # Drives the DEVICE over ssh: injects game launches through the /tmp/next + eval mechanism the
 # menu itself uses (safe: MinUI.pak's loop guards on /tmp/minui_exec, so killall minui.elf just
@@ -23,7 +23,7 @@
 # returns to minui.elf on its own.
 set -u
 
-TARGET=${1:-root@192.168.1.10}
+TARGET="${1:?usage: mmp-autotest.sh <user@host[:port]>}"
 PORT=22
 case "$TARGET" in *:*) PORT=${TARGET##*:}; TARGET=${TARGET%:*} ;; esac
 SSH="ssh -p $PORT -o ConnectTimeout=8"

@@ -4,10 +4,10 @@
 # 4096-byte stride). This gives remote visual verification — essential for validating any present-path
 # change (e.g. the GPU-dark fbdev present) when you're not holding the device.
 #
-# Usage: tools/fb-screenshot.sh [user@host] [out.png]
+# Usage: tools/fb-screenshot.sh <user@host> [out.png]
 # Needs: ssh key access to the device, and ffmpeg on the host (brew install ffmpeg).
 set -e
-HOST="${1:-root@192.168.1.90}"
+HOST="${1:?usage: fb-screenshot.sh <user@host> [out.png]}"
 OUT="${2:-screen.png}"
 KEY="$HOME/.ssh/tg5040_dev"
 TMP="$(mktemp -d)"

@@ -811,8 +811,12 @@ SDL_Surface* PLAT_initVideo(void) {
 
 	vid.fdfb = open("/dev/fb0", O_RDWR);
 	if (vid.fdfb < 0) { LOG_error("fb0: %s\n", strerror(errno)); return NULL; }
-	ioctl(vid.fdfb, FBIOGET_VSCREENINFO, &vid.vinfo);
-	ioctl(vid.fdfb, FBIOGET_FSCREENINFO, &vid.finfo);
+	if (ioctl(vid.fdfb, FBIOGET_VSCREENINFO, &vid.vinfo) < 0 ||
+		ioctl(vid.fdfb, FBIOGET_FSCREENINFO, &vid.finfo) < 0) {
+		LOG_error("fb0: could not read screen information: %s\n", strerror(errno));
+		close(vid.fdfb);
+		return NULL;
+	}
 
 	// Trust what the driver reports (recon: 640x480, virtual x960, 32bpp, stride 2560).
 	vid.pages = vid.vinfo.yres ? (int)(vid.vinfo.yres_virtual / vid.vinfo.yres) : 1;
@@ -820,7 +824,11 @@ SDL_Surface* PLAT_initVideo(void) {
 	if (vid.pages > 2) vid.pages = 2;
 	vid.page_bytes = (size_t)vid.finfo.line_length * vid.vinfo.yres;
 	vid.fbmmap = mmap(NULL, vid.page_bytes * vid.pages, PROT_READ|PROT_WRITE, MAP_SHARED, vid.fdfb, 0);
-	if (vid.fbmmap == MAP_FAILED) { LOG_error("fb mmap: %s\n", strerror(errno)); return NULL; }
+	if (vid.fbmmap == MAP_FAILED) {
+		LOG_error("fb mmap: %s\n", strerror(errno));
+		close(vid.fdfb);
+		return NULL;
+	}
 	LOG_info("fb: %ux%u %ubpp stride=%u pages=%d\n", vid.vinfo.xres, vid.vinfo.yres,
 		vid.vinfo.bits_per_pixel, vid.finfo.line_length, vid.pages);
 
@@ -856,7 +864,10 @@ SDL_Surface* PLAT_initVideo(void) {
 		}
 		else LOG_info("present: fbdev fallback\n");
 	}
-	if (!vid.use_disp) fb_night_shade(); // a saved night step applies from the first frame here too
+	if (!vid.use_disp) {
+		LOG_info("present: fbdev\n");
+		fb_night_shade(); // a saved night step applies from the first frame here too
+	}
 
 	// Draw into the page the panel is NOT scanning. The MMP's whole tearing saga came from
 	// nothing tracking the front page; with 2 pages and a SYNCHRONOUS pan (blocks ~16.7ms,
@@ -875,11 +886,13 @@ SDL_Surface* PLAT_initVideo(void) {
 static void fb_blit565(int page) {
 	uint16_t* src = (uint16_t*)vid.screen->pixels;
 	int src_stride = vid.screen->pitch / 2;
-	uint32_t* dst = (uint32_t*)(vid.fbmmap + (size_t)page * vid.page_bytes);
-	int dst_stride = vid.finfo.line_length / 4;
+	uint8_t* page_start = vid.fbmmap + (size_t)page * vid.page_bytes;
+	int bpp = vid.vinfo.bits_per_pixel / 8;
+	if (bpp != 2 && bpp != 4) return;
+	int dst_stride = vid.finfo.line_length / bpp;
 	// RG28XX: the surface turns onto the portrait panel (h700_rot_copy), centered like the unrotated case. A
 	// surface larger than the panel (GBA Fullscreen is 720x480) keeps its center, as the unrotated path clips.
-	if (h700_rotate && vid.vinfo.bits_per_pixel == 32) {
+	if (h700_rotate) {
 		int W = vid.screen->w, H = vid.screen->h;
 		int cw = W < (int)vid.vinfo.yres ? W : (int)vid.vinfo.yres, ch = H < (int)vid.vinfo.xres ? H : (int)vid.vinfo.xres;
 		int cx = (W - cw) / 2, cy = (H - ch) / 2;
@@ -887,7 +900,7 @@ static void fb_blit565(int page) {
 		// h700_rot_copy places the rect where it sits in the whole turned frame; shift that spot onto (ox, oy)
 		int r0 = h700_rotate == 90 ? cx : W - cx - cw, c0 = h700_rotate == 90 ? H - cy - ch : cy;
 		h700_rot_copy(src, src_stride, W, H, cx, cy, cw, ch,
-		              (uint8_t*)dst + ((ptrdiff_t)(oy - r0) * dst_stride + (ox - c0)) * 4, vid.finfo.line_length, 4);
+		              page_start + ((ptrdiff_t)(oy - r0) * dst_stride + (ox - c0)) * bpp, vid.finfo.line_length, bpp);
 		return;
 	}
 	int w = vid.vinfo.xres < (unsigned)vid.screen->w ? vid.vinfo.xres : vid.screen->w;
@@ -895,6 +908,13 @@ static void fb_blit565(int page) {
 	// center a smaller-than-panel surface (scaled game); borders were cleared at resize
 	int ox = ((int)vid.vinfo.xres - w) / 2; if (ox < 0) ox = 0;
 	int oy = ((int)vid.vinfo.yres - h) / 2; if (oy < 0) oy = 0;
+	if (bpp == 2) {
+		for (int y = 0; y < h; y++)
+			memcpy(page_start + (y + oy) * vid.finfo.line_length + ox * bpp,
+			       src + y * src_stride, (size_t)w * bpp);
+		return;
+	}
+	uint32_t* dst = (uint32_t*)page_start;
 	for (int y = 0; y < h; y++) {
 		uint16_t* s = src + y * src_stride;
 		uint32_t* d = dst + (y + oy) * dst_stride + ox;
@@ -1026,6 +1046,24 @@ void PLAT_vsync(int remaining) {
 
 // Integer scaling + centering, the MMP pattern exactly: minarch computes the scale and dst rect;
 // the platform honors both. (v0 ignored them — the first game ran 1:1 in the corner.)
+static void scaleFit565(void* src, void* dst, uint32_t sw, uint32_t sh,
+	uint32_t sp, uint32_t dw, uint32_t dh, uint32_t dp) {
+	if (!sw || !sh || !dw || !dh) return;
+	uint32_t xmap[dw];
+	for (uint32_t x = 0; x < dw; x++) xmap[x] = x * sw / dw;
+	uint32_t last_y = sh;
+	for (uint32_t y = 0; y < dh; y++) {
+		uint32_t sy = y * sh / dh;
+		uint16_t* row = (void*)((uint8_t*)dst + (size_t)y * dp);
+		if (sy == last_y) memcpy(row, (uint8_t*)row - dp, dw * sizeof(*row));
+		else {
+			const uint16_t* source = (const void*)((const uint8_t*)src + (size_t)sy * sp);
+			for (uint32_t x = 0; x < dw; x++) row[x] = source[xmap[x]];
+		}
+		last_y = sy;
+	}
+}
+
 scaler_t PLAT_getScaler(GFX_Renderer* renderer) {
 	// _c16 (portable C), never _n16: those are hand-written ARM 32-bit assembly and this is aarch64.
 	scaler_t effect = NULL;
@@ -1039,6 +1077,7 @@ scaler_t PLAT_getScaler(GFX_Renderer* renderer) {
 	}
 	if (effect) return effect;
 	switch (renderer->scale) {
+		case -1: return scaleFit565;
 		case 6:  return scale6x6_c16;
 		case 5:  return scale5x5_c16;
 		case 4:  return scale4x4_c16;

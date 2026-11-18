@@ -204,7 +204,9 @@ extern int h700_row_pitch;
 
 // HOSTED-DEV: muOS mounts its storage at /mnt/mmc (verified on-device; /mnt/sdcard does not
 // exist there). Our own image will define its own mount and this changes with it.
+#ifndef SDCARD_PATH
 #define SDCARD_PATH "/mnt/mmc"
+#endif
 #define MUTE_VOLUME_RAW 0
 
 ///////////////////////////////

@@ -6,6 +6,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/minui-recents.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 
 awk '/^#define INT_ARRAY_MAX / {print} /^typedef struct (Array|Entry|IntArray|Directory|Recent) \{/ {p=1} p {print} p && /^}/ {p=0}' minui.c > "$tmp/recent_types.inc"
+awk '/^enum EntryType \{/ {p=1} p {print} p && /^};/ {p=0}' minui.c >> "$tmp/recent_types.inc"
 awk '/^static (Array\* Array_new|void Array_push|void\* Array_pop|void Array_free|void Entry_free|void Recent_free)\(/ {p=1} p {print} p && /^}/ {p=0}' minui.c > "$tmp/recent_cleanup.inc"
 awk '/^static int clearRecents\(/ {p=1} p {print} p && /^}/ {p=0}' minui.c > "$tmp/recent_clear.inc"
 awk '/^\t\tif \(show_version\) \{/ {p=1} p && /^\t\tif \(dirty\) \{/ {exit} p {print}' minui.c > "$tmp/recent_input.inc"

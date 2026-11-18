@@ -1527,3 +1527,10 @@ minarch.c (servo, jitter guard, low-water trough, latency log).
 - **Chosen on the H by eye (Dan):** stock 2x, the Brick layout and the Brick Pro layout (25/16) each with hints on and off, after real-code renders of six scales (1.5x to 2x) at 640x480 on the macOS platform. Both Bricks looked right; the Brick layout won as the smaller change from today.
 - **Rejected:** shrinking PILL_SIZE alone (2026-08-13: 26 clipped, 24 looked worse) and shrinking only the font (2026-11-02: text 14 in 30-unit pills looked off); both break the text-to-pill ratio. Sharing the header slot with row 1, offered first, turned out to be what MinUI already does. A size setting: Menu Hints already gives the extra row, and a second size would double every screen to check on every device.
 Touches: h700 + miyoomini platform.h/.c (scale, rows, padding), boards.txt, res/assets@1.875x.png, minui.c (row_count, footer), Settings.pak x3, README.
+
+## D76 — Fit GBA to the H700 panel (2026-11-17)
+The RG28XX playtest found the 480×320 Native GBA image too small. The GBA and
+mGBA paks use Aspect on H700 so a 240×160 frame occupies 640×426 on a 640×480
+panel. BaseOS uses fbdev, so it scales into the final rectangle in software
+before rotating and copying to the panel. The config migration updates saved
+Native values where the H700 pak ships Aspect.

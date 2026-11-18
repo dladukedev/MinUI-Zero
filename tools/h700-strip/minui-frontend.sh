@@ -405,7 +405,7 @@ WIFI_TXT=/mnt/mmc/wifi.txt
   if devmode && [ -x "$DBM" ]; then
     ( while : ; do
         _gw=$(ip route 2>/dev/null | awk '/default/{print $3; exit}')
-        ping -c1 -W2 "${_gw:-192.168.1.1}" >/dev/null 2>&1
+        [ -z "$_gw" ] || ping -c1 -W2 "$_gw" >/dev/null 2>&1
         sleep 10
       done ) &
     # watchdog needs busybox nc for the banner probe; without it, a probe that can never succeed

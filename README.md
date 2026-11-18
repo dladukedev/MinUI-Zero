@@ -34,7 +34,7 @@ Our handhelds have more power than most retro games need. Zero uses only what th
 * **Device Sync**: sync saves/games directly between two handhelds, wirelessly, no WiFi network or internet needed
 * **File Transfer**: move files without taking the card out: over FTP or from any web browser, plus as a USB drive or over USB (MTP) on TrimUI
 * **Night brightness**: steps darker than the backlight's minimum: seven on TrimUI, four on Miyoo Mini Plus and Anbernic
-* **Focus mode**: a main menu of only your favorites, for a five-game handheld
+* **Focus mode**: open the handheld to a list you choose, with Favorites always available
 * **Still MinUI**: no stores, themes, or LED light shows
 
 *Nothing to configure. Just play.*
@@ -85,13 +85,16 @@ How it works, what it changes and how it recovers: [TrimUI kernel details](docs/
 
 ## Settings
 
-Tools > Settings is the one screen for everything you can change, drawn like the in-game Options: a value on each row and a line under the list saying what it does. Every row is also a small file, so you can set it from a computer: create the file to switch it, delete it to undo. Files at the card root work with or without a `.txt` extension.
+Press **START** from any launcher screen to open Settings. With Focus off, Settings is also on the RG28XX main menu and under Tools on other devices. Each row shows its current value and a description. You can also set options from a computer by creating or deleting the corresponding files. Files at the card root work with or without a `.txt` extension.
 
 | Row | Values | What it does | File |
 |---|---|---|---|
 | Recents | On / Off | Recently Played on the main menu; Off also stops recording plays | `no-recents` = Off |
-| Favorites | Off / On / Focus | favorite a game with Y in its in-game menu (a star beside the title and a Favorited button show it is one); On adds Favorites to the main menu, Focus makes the main menu only your favorites | `no-favorites` = Off, `focus` = Focus |
-| Tools | Shown / Hidden | SELECT + START at the main menu opens Tools even when hidden | `hide-tools` = Hidden |
+| Lists | On / Off | show Favorites and named lists on the main menu | `no-lists` = Off |
+| Lists Lock | Unlocked / Locked | hide the Y Lists hint and disable list editing with Y | `lock-lists` = Locked |
+| Focus | Off / On | show the selected list on the main menu once it contains an available item | `focus` = On |
+| Focus List | Favorites or a named list | choose which list Focus shows | `focus-list.txt` |
+| Tools | Shown / Hidden | on devices with Tools, SELECT + START opens it even when hidden | `hide-tools` = Hidden |
 | Menu Hints | On / Off | button hints under each list; Off hides them and lists show one more row | `no-hints` = Off |
 | Deep Sleep | On / Off | suspend to RAM when idle (TrimUI, Anbernic); Off sleeps like stock | `.userdata/shared/disable-deep-sleep` = Off |
 | Optimize CPU | Stock / Optimized | per-chip undervolting; A runs or manages it (TrimUI) | |
@@ -115,18 +118,21 @@ Tools > Settings is the one screen for everything you can change, drawn like the
 
 The [Retro Game Corps "Five Game Handheld"](https://retrogamecorps.com/2025/10/24/minui-starter-guide/#Five) ([video](https://www.youtube.com/watch?v=t2rMB5z9dQw)) idea, a handheld with just a few games on it so you actually play them, takes three settings in Zero, with no files to move:
 
-1. Favorite your games: press Y in each game's in-game menu.
-2. Tools > Settings > Favorites: **Focus**. The main menu is now only your favorites.
-3. Recents: **Off** and Tools: **Hidden** for a menu with nothing else on it (SELECT + START still opens Tools).
+1. Highlight a game and press **Y** to open Lists. Press **A** to toggle membership in Favorites.
+2. Press **START** to open Settings, set **Focus List** to Favorites, and turn **Focus** on.
+3. Turn Recents off for a shorter menu. On models with Tools, you can hide it in Settings.
 
-Your whole library stays on the card. Set Favorites back to On to see it again.
+Add other list names to `lists.txt` at the card root, one per line, up to 31 additional lists. Lines beginning with
+`#` are comments. Names can contain spaces. Favorites is available even without this file
+and existing Favorites carry over. Press **Y** to edit membership, then choose a list in
+**Settings → Focus List**. Turn Focus off to return to the full library.
 
 <p>
   <img src="docs/img/brickpro-focus-mode.png" width="275" alt="Focus: the main menu is only your favorites" />
   <img src="docs/img/brickpro-focus-boxart.png" width="275" alt="Focus with box art" />
 </p>
 
-*__Optional box art__, like the guide's: put a PNG named after the ROM file, extension included, in a `.res` folder inside that system's folder, for example `Roms/2) Game Boy Advance (GBA)/.res/Advance Wars.gba.png`. It shows beside the list when the game is selected. Keep it about 300 px wide on TrimUI and 200 px on 480p screens (Miyoo, Anbernic).*
+*__Optional artwork__ appears in the lower-right corner when you select a game. Put a PNG or JPEG in a `.res` folder beside the ROM, using the full ROM filename plus the image extension. For example, `Roms/2) Game Boy Advance (GBA)/.res/Advance Wars.gba.png` goes with `Advance Wars.gba`. The launcher scales larger images to fit.*
 
 ## Device Sync
 
