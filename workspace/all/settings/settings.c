@@ -3,8 +3,9 @@
 // Frontend menu photo: "options list then Description copy under"). Dumb and generic on purpose:
 // rows come from argv, changes go to stdout, the calling pak owns every file it touches.
 //
-//   settings.elf [--title TEXT] KEY LABEL VALUES CURRENT DESC [KEY LABEL VALUES CURRENT DESC ...]
+//   settings.elf [--title TEXT] [--brightness] KEY LABEL VALUES CURRENT DESC [...]
 //     --title = a heading at the top left (the folder name, the way the launcher shows one)
+//     --brightness = add a live brightness row using the platform's saved level and range
 //     VALUES  = "On|Off" style list. "" makes an ACTION row: A leaves with OPEN=KEY.
 //     KEY     = the name printed back. Two optional prefixes/suffixes, in this order:
 //               '@' prefix  = value row that is ALSO an action: Left/Right cycle, A leaves with
@@ -109,14 +110,29 @@ int main(int argc, char* argv[]) {
 	char* y_label = NULL;
 	char* a_label = NULL;   // opt-in: A on ANY row exits with ACTION=a (a confirm list, not an editor)
 	int wide = 0;
+	int show_brightness = 0;
 	int first = 1;
 	while (first < argc) {
 		if (!strcmp(argv[first], "--wide")) { wide = 1; first += 1; }
+		else if (!strcmp(argv[first], "--brightness")) { show_brightness = 1; first += 1; }
 		else if (first+1 < argc && !strcmp(argv[first], "--title"))   { title = argv[first+1]; first += 2; }
 		else if (first+1 < argc && !strcmp(argv[first], "--x-label")) { x_label = argv[first+1]; first += 2; }
 		else if (first+1 < argc && !strcmp(argv[first], "--y-label")) { y_label = argv[first+1]; first += 2; }
 		else if (first+1 < argc && !strcmp(argv[first], "--a-label")) { a_label = argv[first+1]; first += 2; }
 		else break;
+	}
+	Row* brightness = NULL;
+	char brightness_values[BRIGHTNESS_MAX - BRIGHTNESS_MIN + 1][8];
+	if (show_brightness) {
+		brightness = &rows[count++];
+		brightness->key = "brightness";
+		brightness->name = "Brightness";
+		brightness->desc = "Left or Right adjusts the screen live.\nLevels below 0 are for night use.";
+		for (int level = BRIGHTNESS_MIN; level <= BRIGHTNESS_MAX; level++) {
+			int index = brightness->count++;
+			snprintf(brightness_values[index], sizeof(brightness_values[index]), "%d", level);
+			brightness->values[index] = brightness_values[index];
+		}
 	}
 	for (int i=first; i+4<argc && count<MAX_ROWS; i+=5) {
 		Row* r = &rows[count];
@@ -152,10 +168,14 @@ int main(int argc, char* argv[]) {
 
 	PWR_setCPUSpeed(CPU_SPEED_MENU);
 
+	InitSettings();
 	SDL_Surface* screen = GFX_init(MODE_MAIN);
 	PAD_init();
 	PWR_init();
-	InitSettings();
+	if (brightness) {
+		int level = MIN(BRIGHTNESS_MAX, MAX(BRIGHTNESS_MIN, GetBrightness()));
+		brightness->value = level - BRIGHTNESS_MIN;
+	}
 
 	// geometry copied from minarch's Menu_options (MENU_VAR) so the two screens match
 	int max_visible = (screen->h - ((SCALE1(PADDING + PILL_SIZE) * 2) + SCALE1(BUTTON_SIZE))) / SCALE1(BUTTON_SIZE);
@@ -231,7 +251,17 @@ int main(int argc, char* argv[]) {
 		}
 		else {
 			Row* r = &rows[vis[selected]];
-			if (r->count) {
+			if (r == brightness) {
+				int level = r->value;
+				if (PAD_justRepeated(BTN_LEFT) && level > 0) level--;
+				else if (PAD_justRepeated(BTN_RIGHT) && level < r->count - 1) level++;
+				if (level != r->value) {
+					r->value = level;
+					PLAT_setBrightness(level + BRIGHTNESS_MIN, 0);
+					dirty = 1;
+				}
+			}
+			else if (r->count) {
 				if (PAD_justRepeated(BTN_LEFT)) {
 					r->value = r->value>0 ? r->value-1 : r->count-1;
 					dirty = 1;
@@ -368,7 +398,8 @@ int main(int argc, char* argv[]) {
 
 	for (int i=0; i<count; i++) {
 		Row* r = &rows[i];
-		if (r->count && r->value!=r->initial && row_shown(i)) printf("%s=%s\n", r->key, r->values[r->value]);
+		if (r != brightness && r->count && r->value!=r->initial && row_shown(i))
+			printf("%s=%s\n", r->key, r->values[r->value]);
 	}
 	if (open>=0) printf("OPEN=%s\n", rows[open].key);
 	if (action) printf("ACTION=%c\n", action);

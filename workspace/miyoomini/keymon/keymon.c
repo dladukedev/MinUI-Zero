@@ -33,7 +33,6 @@
 #define	BUTTON_MENU		KEY_ESC
 #define	BUTTON_POWER	KEY_POWER
 #define	BUTTON_SELECT	KEY_RIGHTCTRL
-#define	BUTTON_START	KEY_ENTER
 #define	BUTTON_L1		KEY_E
 #define	BUTTON_R1		KEY_T
 #define	BUTTON_L2		KEY_TAB
@@ -45,19 +44,12 @@
 #define VOLUME		0
 #define BRIGHTNESS	1
 #define VOLMAX		20
-#define BRIMAX		10
-#define BRIMIN		-4 // night steps, = platform.h BRIGHTNESS_MIN (msettings.c SetBrightness maps them)
 
 //	for ev.value
 #define RELEASED	0
 #define PRESSED		1
 #define REPEAT		2
 
-//	for button_flag
-#define SELECT_BIT	0
-#define START_BIT	1
-#define SELECT		(1<<SELECT_BIT)
-#define START		(1<<START_BIT)
 
 //	for DEBUG
 //#define	DEBUG
@@ -386,7 +378,7 @@ int main (int argc, char *argv[]) {
 	// Main Loop
 	register uint32_t val;
 	register uint32_t code;
-	register uint32_t button_flag = 0;
+	register uint32_t select_pressed = 0;
 	register uint32_t menu_pressed = 0;
 	register uint32_t power_pressed = 0;
 	uint32_t repeat_LR = 0;
@@ -402,20 +394,7 @@ int main (int argc, char *argv[]) {
 			if ( val != REPEAT ) power_pressed = val;
 			break;
 		case BUTTON_SELECT:
-			if ( val != REPEAT ) button_flag = button_flag & (~SELECT) | (val<<SELECT_BIT);
-			// if (val) {
-			// 	static int tick = 0;
-			// 	char cmd[256];
-			//
-			// 	sprintf(cmd, "ps ax -o pid,nice,comm,args &> /mnt/SDCARD/%04i-nice.txt", tick);
-			// 	system(cmd);
-			//
-			// 	sprintf(cmd, "top -b -n 1 > /mnt/SDCARD/%04i-top.txt", tick++);
-			// 	system(cmd);
-			// }
-			break;
-		case BUTTON_START:
-			if ( val != REPEAT ) button_flag = button_flag & (~START) | (val<<START_BIT);
+			if (val != REPEAT) select_pressed = val;
 			break;
 		case BUTTON_L1:
 		case BUTTON_L2:
@@ -430,15 +409,10 @@ int main (int argc, char *argv[]) {
 				}
 			
 				if ( val == PRESSED ) {
-					if ((is_plus && !menu_pressed) || button_flag==SELECT) {
+					if (is_plus || select_pressed) {
 						// VOLUMEDOWN or SELECT + L : volume down
 						val = GetVolume();
 						if (val>0) SetVolume(--val);
-					}
-					else if ((is_plus && menu_pressed) || button_flag==START) {
-						// VOLUMEDOWN or START + L : brightness down
-						int b = GetBrightness(); // signed: night steps go below 0, and val is uint32_t
-						if (b>BRIMIN) SetBrightness(b-1);
 					}
 				}
 			}
@@ -456,15 +430,10 @@ int main (int argc, char *argv[]) {
 				}
 			
 				if ( val == PRESSED ) {
-					if ((is_plus && !menu_pressed) || button_flag==SELECT) {
+					if (is_plus || select_pressed) {
 						// VOLUMEUP or SELECT + R : volume up
 						val = GetVolume();
 						if (val<VOLMAX) SetVolume(++val);
-					}
-					else if ((is_plus && menu_pressed) || button_flag==START) {
-						// VOLUMEUP or START + R : brightness up
-						int b = GetBrightness();
-						if (b<BRIMAX) SetBrightness(b+1);
 					}
 				}
 			}

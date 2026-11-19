@@ -9,7 +9,7 @@ fi
 
 repo=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 artifacts="$repo/.notes/2026-11-17-baseos-zip"
-package=MinUI-Zero-RG28XX-BaseOS-playtest-dev.zip
+package=MinUI-Zero-RG28XX-BaseOS-brightness-dev.zip
 pico=${2:-"$HOME/Downloads/pico-8_0.2.7a6_raspi/pico-8"}
 if [ -d "$pico/pico-8" ]; then pico="$pico/pico-8"; fi
 card=$(CDPATH='' cd -- "$1" && pwd)
@@ -21,16 +21,16 @@ if [ ! -r "$pico/pico8_64" ] || [ ! -r "$pico/pico8.dat" ]; then
     printf 'PICO-8 files pico8_64 and pico8.dat are required in %s\n' "$pico" >&2
     exit 1
 fi
-(cd "$artifacts" && sha256sum -c playtest-artifact.sha256)
+(cd "$artifacts" && sha256sum -c brightness-artifact.sha256)
 
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 unzip -q "$artifacts/$package" -d "$stage"
-mkdir -p "$card/.system" "$card/Emus" "$card/System" "$card/Tools" \
-    "$card/Bios/P8" "$card/Saves/P8" "$card/Music" \
-    "$card/Roms/Movies (MEDIA)" "$card/Roms/Pico-8 (P8)"
-for folder in .system Emus System Tools; do
+mkdir -p "$card/.system" "$card/Emus" "$card/System" \
+    "$card/Bios/P8" "$card/Saves/P8" \
+    "$card/Roms/Movies (MEDIA)" "$card/Roms/Music (MEDIA)" "$card/Roms/Pico-8 (P8)"
+for folder in .system Emus System; do
     cp -R "$stage/$folder/." "$card/$folder/"
 done
 for system in "$stage/Roms/"*/; do

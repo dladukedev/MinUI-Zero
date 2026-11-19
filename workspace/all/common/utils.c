@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <math.h>
 #include <ctype.h>
+#include <dirent.h>
 #include <sys/time.h>
 #include <sys/stat.h>
 #include <sys/file.h>
@@ -251,6 +252,41 @@ int isRG28XX(void) {
 int isMusicTrack(const char* path) {
 	const char* ext = strrchr(path, '.');
 	return ext && (!strcasecmp(ext, ".mp3") || !strcasecmp(ext, ".flac") || !strcasecmp(ext, ".m4a"));
+}
+
+int isMusicAlbumPath(const char* path) {
+	if (strncasecmp(path, MUSIC_PATH "/", sizeof(MUSIC_PATH))) return 0;
+	const char* name = path + sizeof(MUSIC_PATH);
+	return name[0] && name[0] != '.' && !strchr(name, '/');
+}
+
+int hasMusicTracks(const char* path) {
+	DIR* dir = opendir(path);
+	if (!dir) return 0;
+	size_t prefix = strlen(path) + 1;
+	struct dirent* entry;
+	int found = 0;
+	while ((entry = readdir(dir))) {
+		if (hide(entry->d_name) || !isMusicTrack(entry->d_name) ||
+			prefix + strlen(entry->d_name) >= MAX_PATH) continue;
+		struct stat st;
+		if (fstatat(dirfd(dir), entry->d_name, &st, 0) == 0 && S_ISREG(st.st_mode)) {
+			found = 1;
+			break;
+		}
+	}
+	closedir(dir);
+	return found;
+}
+
+const char* resolveLegacyMusicTrack(const char* path, char* moved) {
+	if (strncmp(path, LEGACY_MUSIC_PATH "/", sizeof(LEGACY_MUSIC_PATH)) || !isMusicTrack(path)) return NULL;
+	struct stat st;
+	if (stat(path, &st) == 0 && S_ISREG(st.st_mode)) return path;
+	// Keep the stored list key when the user moves the album into the ROM library.
+	if (snprintf(moved, MAX_PATH, "%s%s", MUSIC_PATH, path + strlen(LEGACY_MUSIC_PATH)) >= MAX_PATH)
+		return NULL;
+	return stat(moved, &st) == 0 && S_ISREG(st.st_mode) ? moved : NULL;
 }
 
 int Lists_names(ListName names[LIST_LIMIT]) {

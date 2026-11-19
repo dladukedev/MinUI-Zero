@@ -13,7 +13,8 @@
 #define MAX_PATH 512
 
 #define ROMS_PATH SDCARD_PATH "/Roms"
-#define MUSIC_PATH SDCARD_PATH "/Music"
+#define MUSIC_PATH ROMS_PATH "/Music (MEDIA)"
+#define LEGACY_MUSIC_PATH SDCARD_PATH "/Music"
 #define ROOT_SYSTEM_PATH SDCARD_PATH "/.system/"
 #define SYSTEM_PATH SDCARD_PATH "/.system/" PLATFORM
 #define RES_PATH SDCARD_PATH "/.system/res"
@@ -39,15 +40,15 @@
 #define NO_RECENTS_PATH SDCARD_PATH "/no-recents" // opt-out: hides Recently Played AND stops recording plays (r/trimui request, 2026-09-02)
 #define NO_LISTS_PATH SDCARD_PATH "/no-lists" // opt-out: hides Favorites and named list rows from the main menu
 #define LOCK_LISTS_PATH SDCARD_PATH "/lock-lists" // disables list editing from menus
-#define HIDE_TOOLS_PATH SDCARD_PATH "/hide-tools" // opt-out: hides Tools from the menu; unlike simple mode, a combo (SELECT+START at root) still opens it (2026-09-03, chord moved 2026-09-15)
 #define NO_HINTS_PATH SDCARD_PATH "/no-hints" // opt-out (Settings > Menu Hints): lists drop the button-hint footer and show one more row in its place (2026-11-02)
+#define MEDIA_ICONS_PATH SDCARD_PATH "/media-icons.txt"
 #define FOCUS_PATH SDCARD_PATH "/focus"
 #define LIST_CONFIG_PATH SDCARD_PATH "/lists.txt"
 #define FOCUS_LIST_PATH SDCARD_PATH "/focus-list.txt"
 #define FAUX_LIST_PREFIX SDCARD_PATH "/.list-"
 #define DEVMODE_PATH SDCARD_PATH "/devmode" // dev opt-in: stay-awake + SSH (read with flagExists, so "devmode" and "devmode.txt" both work, like every other card-root flag)
 #define SCREENSHOTS_PATH SDCARD_PATH "/Screenshots" // devmode screenshot tool output (created on first capture)
-#define SCREENSHOT_TRIGGER_PATH "/tmp/take_screenshot" // devmode: touch it (e.g. over SSH) to grab the current frame; MENU+SELECT does the same from the pad
+#define SCREENSHOT_TRIGGER_PATH "/tmp/take_screenshot" // devmode capture trigger; L2+R2+SELECT is the pad shortcut
 #define COLLECTIONS_PATH SDCARD_PATH "/Collections"
 
 // Keep the existing Favorites file and menu path as the default named list.

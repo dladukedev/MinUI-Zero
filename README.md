@@ -31,8 +31,6 @@ Our handhelds have more power than most retro games need. Zero uses only what th
 * **Smooth**: even scrolling and clean audio, even under load
 * **Stock bugs fixed**: hot NES settings, crackling audio, hanging quit menus
 * **Hard to break**: bad ROMs exit cleanly, saves are crash-safe
-* **Device Sync**: sync saves/games directly between two handhelds, wirelessly, no WiFi network or internet needed
-* **File Transfer**: move files without taking the card out: over FTP or from any web browser, plus as a USB drive or over USB (MTP) on TrimUI
 * **Night brightness**: steps darker than the backlight's minimum: seven on TrimUI, four on Miyoo Mini Plus and Anbernic
 * **Focus mode**: open the handheld to a list you choose, with Favorites always available
 * **Still MinUI**: no stores, themes, or LED light shows
@@ -71,17 +69,18 @@ We don't build or tune these cores ourselves, but Zero's governor still runs the
 
 ## Settings
 
-Press **START** from any launcher screen to open Settings. With Focus off, Settings is also on the RG28XX main menu and under Tools on other devices. Each row shows its current value and a description. You can also set options from a computer by creating or deleting the corresponding files. Files at the card root work with or without a `.txt` extension.
+Press **SELECT + START** from any launcher screen to open Settings. With Focus off, Settings is also on the RG28XX main menu. Each row shows its current value and a description. You can also set options from a computer by creating or deleting the corresponding files. Files at the card root work with or without a `.txt` extension.
 
 | Row | Values | What it does | File |
 |---|---|---|---|
+| Brightness | Night levels through 10 | use Left or Right to adjust the screen immediately | |
 | Recents | On / Off | Recently Played on the main menu; Off also stops recording plays | `no-recents` = Off |
 | Lists | On / Off | show Favorites and named lists on the main menu | `no-lists` = Off |
 | Lists Lock | Unlocked / Locked | hide the Y Lists hint and disable list editing with Y | `lock-lists` = Locked |
 | Focus | Off / On | show the selected list on the main menu once it contains an available item | `focus` = On |
 | Focus List | Favorites or a named list | choose which list Focus shows | `focus-list.txt` |
-| Tools | Shown / Hidden | on devices with Tools, SELECT + START opens it even when hidden | `hide-tools` = Hidden |
-| Menu Hints | On / Off | button hints under each list; Off hides them and lists show one more row | `no-hints` = Off |
+| Media Icons | All / Lists / None | show game, movie, and music icons in all folders, only in Favorites, named lists, Focus and Recents, or nowhere | `media-icons.txt` (default: Lists) |
+| Menu Hints | On / Off | show navigation hints in the launcher, Lists editor, game menu, and media player; Off makes room for another list row | `no-hints` = Off |
 | Deep Sleep | On / Off | suspend to RAM when idle (TrimUI, Anbernic); Off sleeps like stock | `.userdata/shared/disable-deep-sleep` = Off |
 | Optimize CPU | Stock / Optimized | per-chip undervolting; A runs or manages it (TrimUI) | |
 | WiFi | On / Off | shown once `wifi.txt` exists; on TrimUI, On also starts SSH on port 2022 (key only, see `authorized_keys`) | `wifi.txt` (renamed `wifi.txt.off` when Off) |
@@ -95,20 +94,24 @@ Press **START** from any launcher screen to open Settings. With Focus off, Setti
 | `timezone` | an IANA name like `America/New_York`, for the clock and DST (TrimUI) |
 | `devmode` | stays awake and starts SSH; for development, costs idle battery |
 | `authorized_keys` | your SSH public key; SSH accepts only this key, never a password (TrimUI keeps it in `.userdata/shared/`) |
-| `.userdata/shared/enable-simple-mode` | hides Tools and replaces Options with Reset in the game menu; no escape hatch and no Settings row on purpose, for a locked-down or kid's device |
+| `.userdata/shared/enable-simple-mode` | disables launcher Settings and replaces Options with Reset in the game menu |
 
 ### Five Game Handheld
 
 The [Retro Game Corps "Five Game Handheld"](https://retrogamecorps.com/2025/10/24/minui-starter-guide/#Five) ([video](https://www.youtube.com/watch?v=t2rMB5z9dQw)) idea, a handheld with just a few games on it so you actually play them, takes three settings in Zero, with no files to move:
 
 1. Highlight a game and press **Y** to open Lists. Press **A** to toggle membership in Favorites.
-2. Press **START** to open Settings, set **Focus List** to Favorites, and turn **Focus** on.
-3. Turn Recents off for a shorter menu. On models with Tools, you can hide it in Settings.
+2. Press **SELECT + START** to open Settings, set **Focus List** to Favorites, and turn **Focus** on.
+3. Turn Recents off for a shorter menu.
 
 Add other list names to `lists.txt` at the card root, one per line, up to 31 additional lists. Lines beginning with
 `#` are comments. Names can contain spaces. Favorites is available even without this file
 and existing Favorites carry over. Press **Y** to edit membership, then choose a list in
 **Settings → Focus List**. Turn Focus off to return to the full library.
+
+The Lists editor shows the item's artwork when available. A checkmark marks each list
+that contains the item. By default, Favorites, named lists, Focus, and Recents use
+icons for games, movies, and music. Change where they appear under **Settings → Media Icons**.
 
 <p>
   <img src="docs/img/brickpro-focus-mode.png" width="275" alt="Focus: the main menu is only your favorites" />
@@ -116,20 +119,6 @@ and existing Favorites carry over. Press **Y** to edit membership, then choose a
 </p>
 
 *__Optional artwork__ appears in the lower-right corner when you select a game. Put a PNG or JPEG in a `.res` folder beside the ROM, using the full ROM filename plus the image extension. For example, `Roms/2) Game Boy Advance (GBA)/.res/Advance Wars.gba.png` goes with `Advance Wars.gba`. The launcher scales larger images to fit.*
-
-## Device Sync
-
-Tools > Device Sync copies saves between two handhelds over a hotspot one of them opens. No computer, internet or account, and no `wifi.txt` needed.
-
-1. Open Device Sync on both devices and press X (Sync) on each.
-2. The one you are holding lists what will copy. Press A.
-3. Both copy at once and show the same progress.
-
-* **What syncs**: saves and save states, plus Favorites and Collections (merged, so nothing added on either side is lost). Games are optional and chosen per system. Recently Played and game settings stay per device.
-* **Saves follow games**: a save only goes to a device that has its game, or is getting it. Memory cards and other shared saves go where their system is.
-* **Safe**: nothing is ever deleted, and anything replaced is backed up first. Backups (Y) puts back a whole sync or single files. When a save changed on both devices, the newer one wins.
-* **Resumes**: an interrupted sync finishes the next time you open it, even partway through a big game.
-* **Any pair**: any mix of TrimUI, Miyoo Mini Plus and Anbernic, except two Miyoo Mini Plus (it can only host). Folder names can differ between cards.
 
 ## Devices
 

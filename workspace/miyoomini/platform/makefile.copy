@@ -17,17 +17,3 @@ $(PLATFORM):
 	cp ./workspace/$@/install/boot.sh ./build/BOOT/common/$@.sh
 	cp ./workspace/$@/install/*.png ./build/BOOT/common/$@/
 	cp ./workspace/$@/show/show.elf ./build/BOOT/common/$@/
-	# extras — Clock, Input and Files (their .elf are copied by the top makefile's `system:` target).
-	# Files.pak (DinguxCommander) WAS deliberately dropped here as "user-facing weight", but tg5040
-	# shipped it the whole time, so the rule was applied to only one platform. Dan asked for it on the
-	# Miyoo for v1.7.5 (2026-09-07), which settles the inconsistency in favour of parity: same tool set
-	# on both, minus only the divergences hardware earns. The binary is already built by this
-	# platform's `early:` target, so this is a copy, not a new dependency.
-	# Bootlogo.pak stays OUT: a boot-logo editor is legacy weight neither platform ships.
-	mkdir -p ./build/EXTRAS/Tools/$@/Files.pak
-	cp ./workspace/$@/other/DinguxCommander/output/DinguxCommander ./build/EXTRAS/Tools/$@/Files.pak/
-	cp -r ./workspace/$@/other/DinguxCommander/res ./build/EXTRAS/Tools/$@/Files.pak/
-	# File Transfer (FTP + Browser; USB rows are TrimUI only): busybox ftpd and dufs, armv7 builds from this
-	# platform's `early:` target, same pins and ftpd patch as tg5040's
-	cp ./workspace/$@/other/busybox/busybox "./build/EXTRAS/Tools/$@/File Transfer.pak/"
-	cp ./workspace/$@/other/dufs/dufs "./build/EXTRAS/Tools/$@/File Transfer.pak/"

@@ -9,9 +9,6 @@
 #define RECENT_PATH "recent.txt"
 #define FAUX_RECENT_PATH "/recent"
 #define SDCARD_PATH "/sdcard"
-#define PLATFORM "test"
-#define HIDE_TOOLS_PATH "hide-tools.txt"
-#define TOOLS_PATH SDCARD_PATH "/Tools/" PLATFORM
 #define MAX_PATH 512
 #define MAIN_ROW_COUNT 6
 #define HAS_POWER_BUTTON 1
@@ -35,10 +32,9 @@ static int root_opens; // how many times clearRecents rebuilt the root
 #include "recent_clear.inc"
 
 enum { BTN_A=1, BTN_B=2, BTN_Y=4, BTN_RESUME=8, BTN_UP=16, BTN_DOWN=32,
-	BTN_LEFT=64, BTN_RIGHT=128, BTN_L1=256, BTN_R1=512, BTN_SELECT=1024, BTN_MENU=2048, BTN_START=4096 };
-// BTN_START: the SELECT+START hidden-Tools hatch (v1.7.6) lives inside the extracted input block.
+	BTN_LEFT=64, BTN_RIGHT=128, BTN_L1=256, BTN_R1=512, BTN_MENU=2048 };
 static int pressed, released, opened, show_version, show_clear, dirty, show_setting, simple_mode;
-static int lists_locked, edited_lists, start_used, quit;
+static int lists_locked, edited_lists, quit;
 static int row_count = MAIN_ROW_COUNT;
 static void* screen;
 static int hdmi;
@@ -51,14 +47,12 @@ static int PAD_tappedMenu(unsigned long now) { (void)now; return PAD_justPressed
 static int PWR_ignoreSettingInput(int b, int s) { (void)b; return s; }
 static void PWR_disableSleep(void) {}
 static void PWR_enableSleep(void) {}
-static int flagExists(const char* p) { (void)p; return 0; }
 static int exists(const char* p) { return access(p, F_OK)==0; }
-static int isRG28XX(void) { return 0; }
 static int hasM3u(const char* path, char* m3u) { (void)path; (void)m3u; return 0; }
 static int settingsShortcut(void) { return 0; }
-static int GFX_editLists(void* surface, const char* path, int menu_exits,
+static int GFX_editLists(void* surface, const char* path, const char* alternate_artwork, int menu_exits,
 	void (*before_sleep)(void), void (*after_sleep)(void), int (*exit_requested)(void)) {
-	(void)surface; (void)path; (void)menu_exits;
+	(void)surface; (void)path; (void)alternate_artwork; (void)menu_exits;
 	(void)before_sleep; (void)after_sleep; (void)exit_requested;
 	edited_lists++;
 	return 0;

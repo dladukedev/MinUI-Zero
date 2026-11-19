@@ -18,7 +18,7 @@ extern int is_brick;
 extern int is_brickpro;
 
 // Night steps: brightness -1..-7 sit below the backlight floor and dim the picture in the display
-// engine instead (msettings.c SetBrightness). keymon.c mirrors this value; it includes neither header.
+// engine instead (msettings.c SetBrightness).
 #define BRIGHTNESS_MIN -7
 
 ///////////////////////////////
@@ -147,7 +147,7 @@ extern int is_brickpro;
 #define BTN_SLEEP 			BTN_POWER
 #define BTN_WAKE 			BTN_POWER
 #define BTN_MOD_VOLUME 		BTN_NONE
-#define BTN_MOD_BRIGHTNESS 	BTN_MENU
+#define BTN_MOD_BRIGHTNESS 	BTN_NONE
 #define BTN_MOD_PLUS 		BTN_PLUS
 #define BTN_MOD_MINUS 		BTN_MINUS
 

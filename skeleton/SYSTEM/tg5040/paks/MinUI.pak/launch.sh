@@ -459,15 +459,6 @@ cd $(dirname "$0")
 
 #######################################
 
-# Tools folded into Settings (Dan, 2026-09-16): Deep Sleep, Clock, Focus Mode, WiFi and Optimize
-# CPU are rows of Settings.pak now (Optimize CPU's pak moved to .system/tg5040/paks, refreshed
-# above). Drop the old paks from cards that had them. Those five are ours by name; the WiFi copy
-# is marker-guarded because FAT32 folds case, so "WiFi.pak" is also the community Wifi.pak, which
-# we must never delete.
-for _p in "Deep Sleep.pak" "Clock.pak" "Focus Mode.pak" "WiFi Toggle.pak" "Optimize CPU.pak"; do
-	rm -rf "$SDCARD_PATH/Tools/tg5040/$_p" 2>/dev/null
-done
-grep -q 'styled like Deep Sleep.pak' "$SDCARD_PATH/Tools/tg5040/WiFi.pak/launch.sh" 2>/dev/null && rm -rf "$SDCARD_PATH/Tools/tg5040/WiFi.pak" 2>/dev/null
 # Boot receipt, DEV CARDS ONLY (devmode.txt at the card root): kernel seconds at menu launch,
 # one ~40-byte line per boot. Measured the fleet for the README table (2026-08-31); stays as a
 # regression canary on dev cards and costs users nothing.

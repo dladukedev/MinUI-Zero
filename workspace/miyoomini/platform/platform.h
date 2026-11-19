@@ -4,7 +4,7 @@
 #define PLATFORM_H
 
 // Night steps: brightness -1..-4 sit below the backlight floor and dim the picture in the display's colour
-// stage instead (msettings.c SetBrightness). keymon.c mirrors this value as BRIMIN.
+// stage instead (msettings.c SetBrightness).
 #define BRIGHTNESS_MIN -4
 
 ///////////////////////////////
@@ -104,7 +104,7 @@ extern int is_plus;
 #define BTN_SLEEP 			BTN_POWER
 #define BTN_WAKE 			BTN_POWER
 #define BTN_MOD_VOLUME 		(is_plus ? BTN_NONE : BTN_SELECT)
-#define BTN_MOD_BRIGHTNESS 	(is_plus ? BTN_MENU : BTN_START)
+#define BTN_MOD_BRIGHTNESS 	BTN_NONE
 #define BTN_MOD_PLUS 		(is_plus ? BTN_PLUS : BTN_R1)
 #define BTN_MOD_MINUS 		(is_plus ? BTN_MINUS : BTN_L1)
 

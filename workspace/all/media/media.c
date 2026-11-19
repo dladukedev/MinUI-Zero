@@ -60,86 +60,20 @@ static void showMessage(SDL_Surface* screen, char* message) {
 	}
 }
 
-static int alphaOrder(const struct dirent** a, const struct dirent** b) {
-	return strcasecmp((*a)->d_name, (*b)->d_name);
-}
-
-static int choose(SDL_Surface* screen, const char* title, char** paths, int count, int selected) {
-	int dirty = 1, setting = 0;
-	int top = 0;
-	int row_h = SCALE1(PILL_SIZE);
-	int offset = SCALE1(PADDING + PILL_SIZE);
-	int visible = MAX(1, (screen->h - 2 * offset) / row_h);
-	SDL_Surface* cover = NULL;
-	int cover_index = -1;
-	while (1) {
-		GFX_startFrame();
-		PAD_poll();
-		if (menuExit() || PAD_justPressed(BTN_A)) {
-			SDL_FreeSurface(cover);
-			return exit_player ? -1 : selected;
-		}
-		if (PAD_justRepeated(BTN_UP)) {
-			selected = (selected + count - 1) % count;
-			dirty = 1;
-		}
-		if (PAD_justRepeated(BTN_DOWN)) {
-			selected = (selected + 1) % count;
-			dirty = 1;
-		}
-		PWR_update(&dirty, &setting, NULL, NULL);
-		if (dirty) {
-			if (selected < top) top = selected;
-			if (selected >= top + visible) top = selected - visible + 1;
-			GFX_clear(screen);
-			GFX_blitHardwareGroup(screen, setting);
-			int label_x = SCALE1(PADDING * 2);
-			drawLabel(screen, title, label_x, SCALE1(PADDING), screen->w - 2 * label_x);
-			if (cover_index != selected) {
-				SDL_FreeSurface(cover);
-				cover = GFX_loadArtwork(paths[selected], 1);
-				cover_index = selected;
-			}
-			SDL_Rect art = GFX_blitArtwork(cover, screen, screen->h - offset);
-			for (int i = top; i < count && i < top + visible; i++) {
-				int y = offset + (i - top) * row_h;
-				int right = art.w && y + row_h > art.y && y < art.y + art.h ? art.x : screen->w;
-				char name[MAX_PATH];
-				int width = GFX_truncateText(font.small, basenameOf(paths[i]), name,
-					right - SCALE1(PADDING * 2), SCALE1(PADDING * 2));
-				if (i == selected)
-					GFX_blitPill(ASSET_WHITE_PILL, screen, &(SDL_Rect){SCALE1(PADDING), y, width, row_h});
-				SDL_Surface* label = TTF_RenderUTF8_Blended(font.small, name, i == selected ? COLOR_BLACK : COLOR_WHITE);
-				if (label) {
-					SDL_BlitSurface(label, NULL, screen, &(SDL_Rect){.x = SCALE1(PADDING * 2), .y = y + (row_h - label->h) / 2});
-					SDL_FreeSurface(label);
-				}
-			}
-			GFX_blitButtonGroup((char*[]){"M", "EXIT", "A", "PLAY", NULL}, 0, screen, 1);
-			GFX_flip(screen);
-			dirty = 0;
-		}
-		else GFX_sync();
-	}
-}
-
-static int folderContents(const char* folder, int albums, char*** paths) {
+static int albumTracks(const char* folder, char*** paths) {
 	struct dirent** entries;
-	int count = scandir(folder, &entries, NULL, albums ? alphaOrder : versionsort);
+	int count = scandir(folder, &entries, NULL, versionsort);
 	*paths = NULL;
 	if (count < 0) return 0;
 	char** found = calloc((size_t)count, sizeof(*found));
 	int used = 0;
 	for (int i = 0; i < count; i++) {
-		const char* name = entries[i]->d_name;
+		char* name = entries[i]->d_name;
 		char path[MAX_PATH];
-		struct stat st;
-		if (found && name[0] != '.' && snprintf(path, sizeof(path), "%s/%s", folder, name) < (int)sizeof(path)
-			&& stat(path, &st) == 0) {
-			if ((albums && S_ISDIR(st.st_mode)) || (!albums && S_ISREG(st.st_mode) && isMusicTrack(name))) {
-				char* copy = strdup(path);
-				if (copy) found[used++] = copy;
-			}
+		if (found && !hide(name) && isMusicTrack(name) &&
+			snprintf(path, sizeof(path), "%s/%s", folder, name) < (int)sizeof(path) && regularFile(path)) {
+			char* copy = strdup(path);
+			if (copy) found[used++] = copy;
 		}
 		free(entries[i]);
 	}
@@ -159,6 +93,15 @@ static void frameAvailable(void* context) {
 
 static void setPaused(int paused) {
 	mpv_set_property_async(player, 0, "pause", MPV_FORMAT_FLAG, &paused);
+}
+
+static void seekChapter(int step) {
+	int64_t count, chapter;
+	if (mpv_get_property(player, "chapters", MPV_FORMAT_INT64, &count) < 0 || count == 0 ||
+		mpv_get_property(player, "chapter", MPV_FORMAT_INT64, &chapter) < 0) return;
+	chapter += step;
+	if (chapter >= 0 && chapter < count)
+		mpv_set_property_async(player, 0, "chapter", MPV_FORMAT_INT64, &chapter);
 }
 
 static void beforeSleep(void) {
@@ -233,8 +176,9 @@ static void drawMusic(SDL_Surface* screen, SDL_Surface* cover, const char* title
 
 enum { PLAYLIST_POS = 1, IDLE_ACTIVE, TIME_POS, DURATION };
 
-static void play(SDL_Surface* screen, char** paths, int count, int movie) {
+static void play(SDL_Surface* screen, char** paths, int count, int movie, char* list_path) {
 	int lists_locked = flagExists(LOCK_LISTS_PATH);
+	int menu_hints = !flagExists(NO_HINTS_PATH);
 	SDL_Surface* cover = NULL;
 	mpv_render_context* renderer = NULL;
 	void* pixels = NULL;
@@ -284,33 +228,39 @@ static void play(SDL_Surface* screen, char** paths, int count, int movie) {
 	error = NULL;
 	int dirty = 1, setting = 0, paused = 0, finished = 0, track = 0;
 	int loaded = 0;
-	int favorite = Favorites_has(paths[0]);
+	int favorite = Favorites_has(list_path);
 	slept = 0;
 	while (!finished) {
 		GFX_startFrame();
 		PAD_poll();
 		if (menuExit() || (!movie && PAD_justPressed(BTN_B))) break;
-		if (PAD_justPressed(BTN_A)) {
+		if (PAD_justPressed(movie ? BTN_START : BTN_A)) {
 			paused = !paused;
 			setPaused(paused);
 			dirty = 1;
 		}
 		if (paused && !lists_locked && PAD_justPressed(BTN_Y)) {
-			if (GFX_editLists(screen, paths[track], 1, beforeSleep, afterSleep, NULL) < 0) {
+			if (GFX_editLists(screen, list_path, NULL, 1, beforeSleep, afterSleep, NULL) < 0) {
 				exit_player = 1;
 				break;
 			}
-			favorite = Favorites_has(paths[track]);
+			favorite = Favorites_has(list_path);
 			dirty = 1;
 		}
 		if (PAD_justRepeated(BTN_LEFT) || PAD_justRepeated(BTN_RIGHT)) {
 			const char* step = PAD_justRepeated(BTN_LEFT) ? "-10" : "10";
 			mpv_command_async(player, 0, (const char*[]){"seek", step, "relative", NULL});
 		}
-		if (!movie && PAD_justPressed(BTN_R1))
-			mpv_command_async(player, 0, (const char*[]){"playlist-next", "weak", NULL});
-		if (!movie && PAD_justPressed(BTN_L1))
-			mpv_command_async(player, 0, (const char*[]){"playlist-prev", "weak", NULL});
+		if (movie) {
+			if (PAD_justPressed(BTN_L1)) seekChapter(-1);
+			else if (PAD_justPressed(BTN_R1)) seekChapter(1);
+		}
+		else {
+			if (PAD_justPressed(BTN_R1))
+				mpv_command_async(player, 0, (const char*[]){"playlist-next", "weak", NULL});
+			if (PAD_justPressed(BTN_L1))
+				mpv_command_async(player, 0, (const char*[]){"playlist-prev", "weak", NULL});
+		}
 
 		mpv_event* event;
 		while ((event = mpv_wait_event(player, 0))->event_id != MPV_EVENT_NONE) {
@@ -323,7 +273,6 @@ static void play(SDL_Surface* screen, char** paths, int count, int movie) {
 					int64_t pos = *(int64_t*)prop->data;
 					if (pos >= 0 && pos < count) {
 						track = (int)pos;
-						favorite = Favorites_has(paths[track]);
 						dirty = 1;
 					}
 				}
@@ -393,10 +342,12 @@ static void play(SDL_Surface* screen, char** paths, int count, int movie) {
 					GFX_blitMessage(font.large, "Paused", screen, NULL);
 				}
 				else drawMusic(screen, cover, label, artist, album, elapsed, duration);
-				GFX_blitButtonGroup((char*[]){movie ? "M" : "B", movie ? "EXIT" : "BACK",
-					"A", paused ? "PLAY" : "PAUSE", NULL}, 0, screen, 1);
-				if (paused && !lists_locked)
-					GFX_blitButtonGroup((char*[]){"Y", "LISTS", NULL}, 0, screen, 0);
+				if (menu_hints) {
+					GFX_blitButtonGroup((char*[]){movie ? "M" : "B", movie ? "EXIT" : "BACK",
+						movie ? "START" : "A", paused ? "PLAY" : "PAUSE", NULL}, 0, screen, 1);
+					if (paused && !lists_locked)
+						GFX_blitButtonGroup((char*[]){"Y", "LISTS", NULL}, 0, screen, 0);
+				}
 			}
 			if (setting) GFX_blitHardwareGroup(screen, setting);
 			GFX_flip(screen);
@@ -416,21 +367,6 @@ done:
 	if (error) showMessage(screen, error);
 }
 
-static void browseMusic(SDL_Surface* screen) {
-	char** albums;
-	int count = folderContents(MUSIC_PATH, 1, &albums);
-	if (!count) showMessage(screen, "Add album folders to Music");
-	int album = 0;
-	while (!exit_player && count && (album = choose(screen, "Music", albums, count, album)) >= 0) {
-		char** tracks;
-		int n = folderContents(albums[album], 0, &tracks);
-		if (!n) showMessage(screen, "No MP3, FLAC or M4A tracks");
-		else play(screen, tracks, n, 0);
-		freeContents(tracks, n);
-	}
-	freeContents(albums, count);
-}
-
 int main(int argc, char** argv) {
 	if (argc != 2) return EXIT_FAILURE;
 	SDL_Surface* screen = GFX_init(MODE_MAIN);
@@ -438,18 +374,29 @@ int main(int argc, char** argv) {
 	PWR_init();
 	InitSettings();
 
-	if (!strcmp(argv[1], "--music")) browseMusic(screen);
-	else if (!strncmp(argv[1], MUSIC_PATH "/", sizeof(MUSIC_PATH)) && isMusicTrack(argv[1]) && regularFile(argv[1]))
-		play(screen, argv + 1, 1, 0);
+	char* path = argv[1];
+	char moved[MAX_PATH];
+	const char* legacy = resolveLegacyMusicTrack(path, moved);
+	if (isMusicAlbumPath(path)) {
+		char** tracks;
+		int count = albumTracks(path, &tracks);
+		if (count) play(screen, tracks, count, 0, path);
+		else showMessage(screen, "No MP3, FLAC or M4A tracks");
+		freeContents(tracks, count);
+	}
+	else if (legacy) {
+		char* track[] = {legacy == moved ? moved : path};
+		play(screen, track, 1, 0, path);
+	}
 	else {
 		char tag[MAX_PATH];
-		getEmuName(argv[1], tag);
-		const char* ext = strrchr(argv[1], '.');
-		if (strncmp(argv[1], ROMS_PATH "/", sizeof(ROMS_PATH)) || strcmp(tag, "MEDIA") ||
-			!ext || strcasecmp(ext, ".mp4") || !regularFile(argv[1])) {
-			showMessage(screen, "Choose an MP4 from Movies");
+		getEmuName(path, tag);
+		const char* ext = strrchr(path, '.');
+		if (strncmp(path, ROMS_PATH "/", sizeof(ROMS_PATH)) || strcmp(tag, "MEDIA") ||
+			!ext || strcasecmp(ext, ".mp4") || !regularFile(path)) {
+			showMessage(screen, "Choose an album or MP4 in MinUI");
 		}
-		else play(screen, argv + 1, 1, 1);
+		else play(screen, argv + 1, 1, 1, path);
 	}
 
 	QuitSettings();

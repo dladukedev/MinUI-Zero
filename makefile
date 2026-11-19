@@ -55,7 +55,7 @@ name:
 	@echo $(RELEASE_NAME)
 
 # host-side unit tests (no device, no toolchain)
-.PHONY: test-governor test-telemetry test-save-io test-ff-audio test-undervolt test-reproducibility test-wakeup test-gov-memory test-dupskip test-devicesync test-snd-pacing test-snd-ring test-shellquote test-install-safety test-cfg-migrate test-favorites check-parity check-threading-policy
+.PHONY: test-governor test-telemetry test-save-io test-ff-audio test-undervolt test-reproducibility test-wakeup test-gov-memory test-dupskip test-snd-pacing test-snd-ring test-shellquote test-install-safety test-cfg-migrate test-favorites check-parity check-threading-policy
 test-governor:
 	sh ./workspace/all/common/run-governor-tests.sh
 .PHONY: test-recents
@@ -100,8 +100,6 @@ test-dupskip:
 	sh ./workspace/all/common/run-dupskip-tests.sh
 test-audioservo:
 	sh ./workspace/all/common/run-audioservo-tests.sh
-test-devicesync:
-	sh ./workspace/all/common/run-devicesync-tests.sh
 test-snd-pacing:
 	sh ./workspace/all/common/run-snd-pacing-tests.sh
 test-snd-ring:
@@ -189,7 +187,6 @@ system:
 	cp ./workspace/all/settings/build/$(PLATFORM)/settings.elf ./build/SYSTEM/$(PLATFORM)/bin/
 	cp ./workspace/all/clock/build/$(PLATFORM)/clock.elf ./build/SYSTEM/$(PLATFORM)/bin/ # Settings > Date & Time (was Tools > Clock.pak until 2026-09-16)
 	cp ./workspace/all/status/build/$(PLATFORM)/status.elf ./build/SYSTEM/$(PLATFORM)/bin/
-	cp ./workspace/all/minput/build/$(PLATFORM)/minput.elf ./build/EXTRAS/Tools/$(PLATFORM)/Input.pak/
 	# The miyoomini libSDL2 is NOT stock: it carries SDL2's OSS backend so audio routes through the
 	# vendor audioserver, which is what keeps the codec powered and removes the game-boundary pops
 	# (see MinUI.pak/launch.sh). Losing it is SILENT on device -- audio still works, the pop just
@@ -227,15 +224,15 @@ system:
 		[ -n "$$WANT" ] && [ "$$WANT" = "$$GOT" ] || { echo "ERROR: shipped overclock.elf is not our build (want $$WANT got $$GOT)"; exit 1; }; \
 		echo "miyoomini overclock.elf: matches our build"; \
 	else \
-		if find ./build/SYSTEM/$(PLATFORM) ./build/EXTRAS/Tools/$(PLATFORM) -name 'overclock.elf' 2>/dev/null | grep -q .; then \
+		if find ./build/SYSTEM/$(PLATFORM) -name 'overclock.elf' 2>/dev/null | grep -q .; then \
 			echo "ERROR: $(PLATFORM) artifact contains an overclock binary this platform does not ship:"; \
-			find ./build/SYSTEM/$(PLATFORM) ./build/EXTRAS/Tools/$(PLATFORM) -name 'overclock.elf' 2>/dev/null; \
+			find ./build/SYSTEM/$(PLATFORM) -name 'overclock.elf' 2>/dev/null; \
 			exit 1; \
 		fi; \
 	fi
-	@if find ./build/SYSTEM/$(PLATFORM) ./build/EXTRAS/Tools/$(PLATFORM) -name 'as_preload.so' 2>/dev/null | grep -q .; then \
+	@if find ./build/SYSTEM/$(PLATFORM) -name 'as_preload.so' 2>/dev/null | grep -q .; then \
 		echo "ERROR: $(PLATFORM) artifact contains as_preload.so, which this fork never ships:"; \
-		find ./build/SYSTEM/$(PLATFORM) ./build/EXTRAS/Tools/$(PLATFORM) -name 'as_preload.so' 2>/dev/null; \
+		find ./build/SYSTEM/$(PLATFORM) -name 'as_preload.so' 2>/dev/null; \
 		exit 1; \
 	fi
 	# Tune Voltage harness binaries -> the pak (tg5040 only). The pak lives in .system/tg5040/paks
@@ -327,10 +324,10 @@ setup: name
 	cd ./build && find . -type f -name '*.meta' -delete
 
 	# Ship only the platform(s) actually being built. `cp -R ./skeleton ./build` brings EVERY
-	# platform along, so a Miyoo artifact carried .system/tg5040 and Tools/tg5040 — aarch64
+	# platform along, so a Miyoo artifact carried .system/tg5040 — aarch64
 	# binaries a Miyoo can never execute, inflating install/update I/O and making "what is on this
 	# card?" unanswerable. `res` is shared assets and always stays.
-	@for d in ./build/SYSTEM/* ./build/EXTRAS/Tools/*; do \
+	@for d in ./build/SYSTEM/*; do \
 		[ -d "$$d" ] || continue; \
 		n=$$(basename "$$d"); \
 		[ "$$n" = "res" ] && continue; \
@@ -423,10 +420,6 @@ package: tidy check-payload
 	mkdir -p ./build/PAYLOAD
 	mv ./build/SYSTEM ./build/PAYLOAD/.system
 	cp -R ./build/BOOT/.tmp_update ./build/PAYLOAD/
-	# Tools ship INSIDE the updater payload too: existing users update by dropping
-	# MinUI.zip alone (per README), and tool fixes must reach them (audit 2026-07-11 —
-	# v1.3's Optimize CPU fixes would otherwise never reach v1.2 cards).
-	cp -R ./build/EXTRAS/Tools ./build/PAYLOAD/Tools
 
 	# license compliance (audit 2026-07-11): GPL'd cores ship as binaries, so their license
 	# texts, the fork's own terms, and a corresponding-source statement travel in the artifact.
@@ -448,18 +441,15 @@ package: tidy check-payload
 		cp ./workspace/tg5040/other/unzip60/LICENSE ./build/PAYLOAD/.system/LICENSES/unzip60/; \
 	fi
 	printf 'Corresponding source\n====================\nMinUI Zero source: https://github.com/Zero-Labs-CFW/MinUI-Zero\nThe exact MinUI Zero commit is recorded in MinUI.zip/.system/version.txt. Emulator cores\nare built from the upstream repositories and exact commits pinned in\nworkspace/<platform>/cores/makefile at that commit; local modifications ship as patches in\nworkspace/<platform>/cores/patches/. Each core binary remains under its own license\n(texts in this folder).\n' > ./build/PAYLOAD/.system/LICENSES/SOURCES.txt
-	cd ./build/PAYLOAD && zip -r MinUI.zip .system .tmp_update Tools
+	cd ./build/PAYLOAD && zip -r MinUI.zip .system .tmp_update
 	mv ./build/PAYLOAD/MinUI.zip ./build/BASE
 	
-	# v1: ONE download. Base is the whole product — 6 systems shown, extra systems dormant in
-	# .system (add a Roms folder to unlock), and the 4 curated Tools. No extras zip to maintain.
-	cp -R ./build/EXTRAS/Tools ./build/BASE/Tools
 	@if [ -e ./releases/$(RELEASE_NAME).zip ]; then echo "ERROR: ./releases/$(RELEASE_NAME).zip already exists — refusing to overwrite a release"; exit 1; fi
 	# BOOT_DIR is the per-family bootstrap folder that must sit at the card root
 	# NOTE: this list is EXPLICIT, so anything added to skeleton/BASE is silently dropped from the
 	# release until it is named here. wifi.txt.example shipped into build/BASE on 2026-08-28 and
 	# never reached a single card for exactly that reason (caught preparing the Brick Pro card).
-	cd ./build/BASE && zip -r ../../releases/$(RELEASE_NAME).zip Bios Roms Saves Tools $(BOOT_DIR) MinUI.zip README.txt wifi.txt.example .metadata_never_index .fseventsd
+	cd ./build/BASE && zip -r ../../releases/$(RELEASE_NAME).zip Bios Roms Saves $(BOOT_DIR) MinUI.zip README.txt wifi.txt.example .metadata_never_index .fseventsd
 	echo "$(RELEASE_NAME)" > ./build/latest.txt
 	
 ###########################################################

@@ -23,19 +23,19 @@ grep -qF 'Game_findM3U(game.path, game.m3u_path, sizeof(game.m3u_path));' "$MINA
 grep -qF 'GFX_editLists(screen, game.m3u_path[0] ? game.m3u_path : game.path,' "$MINARCH" || { echo "minarch's favorites key expression changed: update favorites_key() in favorites_test.c"; exit 1; }
 
 {
-	grep -E '^#define (MAX_PATH|SHARED_USERDATA_PATH|FAVORITE_PATH|ROMS_PATH|MUSIC_PATH|FOCUS_LIST_PATH|LIST_CONFIG_PATH|SYSTEM_PATH|PAKS_PATH) ' "$HERE/defines.h"
-	awk '/^int (prefixMatch|suffixMatch|exactMatch)\(/,/^}/' "$UTILS"
+	grep -E '^#define (MAX_PATH|SHARED_USERDATA_PATH|FAVORITE_PATH|ROMS_PATH|MUSIC_PATH|LEGACY_MUSIC_PATH|FOCUS_LIST_PATH|LIST_CONFIG_PATH|SYSTEM_PATH|PAKS_PATH) ' "$HERE/defines.h"
+	awk '/^int (prefixMatch|suffixMatch|exactMatch|hide)\(/,/^}/' "$UTILS"
 	awk '/^void getEmuName\(/,/^}/' "$UTILS"
 	awk '/^void normalizeNewline\(/,/^}/' "$UTILS"
 	awk '/^void trimTrailingNewlines\(/,/^}/' "$UTILS"
 	awk '/^int exists\(char\* path\) \{/,/^}/' "$UTILS"
 	grep -E '^#define LIST_(LIMIT|NAME_SIZE) |^typedef char ListName' "$HERE/utils.h"
-	awk '/^void getFile\(/,/^}/; /^void getDisplayName\(/,/^}/; /^int isMusicTrack\(/,/^}/; /^(static const char\* |int |void )Lists_[[:alpha:]]+\(/,/^}/' "$UTILS"
+	awk '/^void getFile\(/,/^}/; /^void getDisplayName\(/,/^}/; /^int (isMusicTrack|isMusicAlbumPath|hasMusicTracks)\(/,/^}/; /^const char\* resolveLegacyMusicTrack\(/,/^}/; /^(static const char\* |int |void )Lists_[[:alpha:]]+\(/,/^}/' "$UTILS"
 	awk '/^int Favorites_has\(/,/^}/' "$UTILS"
 	awk '/^static int Game_findM3U\(/,/^}/' "$MINARCH"
 	awk '/^static int hasEmu\(.*\) \{/,/^}/' "$MINUI"
-	awk '/^static int (isMediaPath|isMovieFile|isTrackPath|favoriteAvailable)\(/,/^}/' "$MINUI"
-	awk '/^typedef struct Array \{/,/^} Array;/; /^static Array\* Array_new\(/,/^}/; /^static void Array_(push|free)\(/,/^}/; /^enum EntryType \{/,/^};/; /^typedef struct Entry \{/,/^} Entry;/; /^static Entry\* Entry_new\(/,/^}/; /^static void Entry_free\(/,/^}/; /^static int EntryArray_sortEntry\(/,/^}/; /^static void EntryArray_(sort|free)\(/,/^}/; /^static Array\* getList\(.* \{/,/^}/' "$MINUI"
+	awk '/^typedef struct Array \{/,/^} Array;/; /^static Array\* Array_new\(/,/^}/; /^static void Array_(push|free)\(/,/^}/; /^enum EntryType \{/,/^};/; /^typedef struct Entry \{/,/^} Entry;/; /^static Entry\* Entry_new\(/,/^}/; /^static void Entry_free\(/,/^}/; /^static int EntryArray_sortEntry\(/,/^}/; /^static void EntryArray_(sort|free)\(/,/^}/' "$MINUI"
+	awk '/^static int (isMediaPath|isMovieFile|isTrackPath|contentEntryType|favoriteAvailable)\(/,/^}/; /^static Array\* getList\(.* \{/,/^}/' "$MINUI"
 } > "$OUT/favorites_extracted.h"
 
 for SYM in 'define MAX_PATH ' 'define SHARED_USERDATA_PATH ' 'define FAVORITE_PATH ' normalizeNewline trimTrailingNewlines exists Lists_relative Lists_has Lists_toggle getList Favorites_has Game_findM3U hasEmu isMediaPath isMovieFile favoriteAvailable; do

@@ -395,16 +395,9 @@ void PLAT_pollInput(void) {
 
 	// APPLY volume/brightness here: on shipping platforms KEYMON does this and the shared
 	// PWR_update only draws the OSD ("keymon is catching input on the next frame"). This
-	// platform has no keymon, so the volume keys showed an OSD that never changed anything
-	// (found live 2026-08-05). just_repeated fires on the initial press AND while held, so
-	// press-and-hold ramps for free. MENU held = brightness, matching the BTN_MOD_BRIGHTNESS
-	// convention every other platform uses.
+	// platform has no keymon. just_repeated fires on the initial press and while held.
 	int adj = pad.just_repeated & (BTN_PLUS | BTN_MINUS);
-	if (adj) {
-		int delta = (adj & BTN_PLUS) ? 1 : -1;
-		if (pad.is_pressed & BTN_MENU) { SetBrightness(GetBrightness() + delta); disp_night_refresh(); } // clamps -4..10
-		else SetVolume(GetVolume() + delta);                                   // clamps 0-20
-	}
+	if (adj) SetVolume(GetVolume() + ((adj & BTN_PLUS) ? 1 : -1));
 
 	// LID CLOSE (RG35XX SP). The shared close check lives in the FALLBACK PLAT_pollInput (api.c), which this
 	// platform replaces, so without this a closed clamshell never slept. Same request path as api.c.
@@ -557,6 +550,7 @@ static struct VID_Context {
 
 	// DE-layer state
 	int use_disp;          // 1 = layer present path active
+	int fb_first_flip;
 	int dispfd;
 	int ionfd;
 	int ion_fds[2];        // dma-buf fds, one per page
@@ -704,7 +698,7 @@ static int disp_commit(int page) {
 // The fbdev fallback presents through fb0, whose DE layer the fbdev driver owns (a SET_CONFIG2 of it read back
 // disables it: it wants an ION fd, 2026-11-02). So a night step there is a translucent black COLOR layer ABOVE
 // fb0 instead: black at (255 - a) over the picture equals the picture at a over black. Same slot as the
-// backdrop (channel 0 layer 0) and the same shade tools/nightlayer gives Tools > Files. On a change only.
+// backdrop (channel 0 layer 0). Update the layer when the shade changes.
 static void fb_night_shade(void) {
 	static int shade = -1;
 	int a = GetNightAlpha();
@@ -864,7 +858,7 @@ SDL_Surface* PLAT_initVideo(void) {
 	}
 	if (!vid.use_disp) {
 		LOG_info("present: fbdev\n");
-		fb_night_shade(); // a saved night step applies from the first frame here too
+		vid.fb_first_flip = 1;
 	}
 
 	// Draw into the page the panel is NOT scanning. The MMP's whole tearing saga came from
@@ -1290,6 +1284,11 @@ void PLAT_flip(SDL_Surface* IGNORED, int ignored) {
 		vid.blit = NULL;
 		return;
 	}
+	if (vid.fb_first_flip) {
+		// Some clients load saved settings after initializing video.
+		fb_night_shade();
+		vid.fb_first_flip = 0;
+	}
 	fb_blit565(vid.page);
 	fb_pan(vid.page);                        // synchronous: returns with the page on its way out
 	if (vid.pages > 1) {
@@ -1439,6 +1438,12 @@ static int batteryEmptyNow(int usb_online, int pct) {
 }
 int PLAT_batteryIsEmpty(void) {
 	return battery_empty_polls >= 2;
+}
+
+void PLAT_setBrightness(int value, int temporary) {
+	if (temporary) SetTemporaryBrightness(value);
+	else SetBrightness(value);
+	disp_night_refresh();
 }
 
 void PLAT_enableBacklight(int enable) {

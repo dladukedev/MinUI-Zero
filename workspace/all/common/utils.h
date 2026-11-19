@@ -35,6 +35,9 @@ void Lists_path(const char* name, char* path);
 int Lists_has(const char* name, const char* sd_path);
 int Lists_toggle(const char* name, const char* sd_path);
 int isMusicTrack(const char* path);
+int isMusicAlbumPath(const char* path);
+int hasMusicTracks(const char* path);
+const char* resolveLegacyMusicTrack(const char* path, char* moved);
 int isRG28XX(void);
 
 int Favorites_has(char* sd_path);      // is this rom (absolute card path) in the list?

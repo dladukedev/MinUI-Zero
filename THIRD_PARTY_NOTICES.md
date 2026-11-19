@@ -69,11 +69,6 @@ The base release zip ships three prebuilt third-party programs alongside the emu
   login PTY) could not load; we supply the ABI-matched copy and add it to `LD_LIBRARY_PATH` only
   when starting dropbear. glibc is LGPL-2.1+; corresponding source is the standard glibc 2.28
   release. Present only on the SD, loaded only by the dev-gated SSH path.
-- **DinguxCommander** (`Tools/tg5040/Files.pak/DinguxCommander`) — the Files tool, built from
-  `shauninman/DinguxCommander-sdl2` @ `8eaa0ef` (cloned, hash-pin-verified, and built by
-  `workspace/tg5040/makefile`). Inherited from upstream MinUI, which ships the same program. The source tree
-  carries no license file (OpenDingux-scene lineage, original by Mia); provenance and
-  corresponding source are recorded here and in `LICENSES/SOURCES.txt`.
 
 ## BPreplay (modified: BPreplay Zero)
 

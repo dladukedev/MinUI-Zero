@@ -2725,7 +2725,8 @@ static void input_tick(void) {
 		menu_pressed = 1;
 		menu_pressed_at = SDL_GetTicks();
 	}
-	if (PAD_isPressed(BTN_MENU) && (PAD_isPressed(BTN_PLUS) || PAD_isPressed(BTN_MINUS))) {
+	if (BTN_MOD_BRIGHTNESS == BTN_MENU && PAD_isPressed(BTN_MENU) &&
+		(PAD_isPressed(BTN_PLUS) || PAD_isPressed(BTN_MINUS))) {
 		ignore_menu = 1;
 	}
 	
@@ -6073,6 +6074,7 @@ static char* getAlias(char* path, char* alias) {
 
 static void Menu_loop(void) {
 	int lists_locked = flagExists(LOCK_LISTS_PATH);
+	int menu_hints = !flagExists(NO_HINTS_PATH);
 	menu.bitmap = SDL_CreateRGBSurfaceFrom(renderer.src, renderer.true_w, renderer.true_h, FIXED_DEPTH, renderer.src_p, RGBA_MASK_565);
 	// LOG_info("Menu_loop:menu.bitmap %ix%i\n", menu.bitmap->w,menu.bitmap->h);
 	
@@ -6192,7 +6194,7 @@ static void Menu_loop(void) {
 		if (!lists_locked && PAD_justPressed(BTN_Y)) {
 			// Use the playlist as the identity for every disc of a multi-disc game.
 			if (GFX_editLists(screen, game.m3u_path[0] ? game.m3u_path : game.path,
-				isRG28XX(), Menu_beforeSleep, Menu_afterSleep, NULL) < 0) {
+				game.m3u_path[0] ? game.path : NULL, isRG28XX(), Menu_beforeSleep, Menu_afterSleep, NULL) < 0) {
 				status = STATUS_QUIT;
 				show_menu = 0;
 				quit = 1;
@@ -6318,8 +6320,8 @@ static void Menu_loop(void) {
 			SDL_FreeSurface(text);
 
 			if (show_setting && !GetHDMI()) GFX_blitHardwareHints(screen, show_setting);
-			else if (!lists_locked) GFX_blitButtonGroup((char*[]){"Y", "LISTS", NULL}, 0, screen, 0);
-			GFX_blitButtonGroup((char*[]){ "B","BACK", "A","OKAY", NULL }, 1, screen, 1);
+			else if (menu_hints && !lists_locked) GFX_blitButtonGroup((char*[]){"Y", "LISTS", NULL}, 0, screen, 0);
+			if (menu_hints) GFX_blitButtonGroup((char*[]){ "B","BACK", "A","OKAY", NULL }, 1, screen, 1);
 			
 			// list
 			// N rows occupy (N-1) pitches plus one pill, not N pitches -- the last row ends at its own

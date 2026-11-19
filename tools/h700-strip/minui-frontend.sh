@@ -550,15 +550,6 @@ fi
 AUTO_PATH="$USERDATA_PATH/auto.sh"
 [ -f "$AUTO_PATH" ] && "$AUTO_PATH"
 
-# Tools folded into Settings (Dan, 2026-09-16): Deep Sleep, Clock, Focus Mode and WiFi are rows of
-# Settings.pak now. Drop the old paks from cards that had them (same list as MinUI.pak/launch.sh). Deep
-# Sleep, Clock and Focus Mode are ours by name; the WiFi copy is marker-guarded because FAT32 folds case,
-# so "WiFi.pak" is also the community Wifi.pak, which we must never delete.
-for _p in "Deep Sleep.pak" "Clock.pak" "Focus Mode.pak" "WiFi Toggle.pak"; do
-	rm -rf "$SDCARD_PATH/Tools/h700/$_p" 2>/dev/null
-done
-grep -q 'styled like Deep Sleep.pak' "$SDCARD_PATH/Tools/h700/WiFi.pak/launch.sh" 2>/dev/null && rm -rf "$SDCARD_PATH/Tools/h700/WiFi.pak" 2>/dev/null
-
 cd /tmp
 FAILS=0
 while : ; do
