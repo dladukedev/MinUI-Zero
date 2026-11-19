@@ -356,14 +356,6 @@ cd "$(dirname "$0")"
 # A first draft of this file used the tg5040 marker, which would have left the power-off path
 # working only by accident and dropped the fail-retry below entirely (caught 2026-08-26).
 FAILS=0
-# Tools folded into Settings (Dan, 2026-09-16): Deep Sleep, Clock, Focus Mode and WiFi are rows
-# of Settings.pak now. Drop the old paks from cards that had them. Deep Sleep, Clock and Focus
-# Mode are ours by name; the WiFi copy is marker-guarded because FAT32 folds case, so "WiFi.pak"
-# is also the community Wifi.pak, which we must never delete.
-for _p in "Deep Sleep.pak" "Clock.pak" "Focus Mode.pak" "WiFi Toggle.pak"; do
-	rm -rf "$SDCARD_PATH/Tools/h700/$_p" 2>/dev/null
-done
-grep -q 'styled like Deep Sleep.pak' "$SDCARD_PATH/Tools/h700/WiFi.pak/launch.sh" 2>/dev/null && rm -rf "$SDCARD_PATH/Tools/h700/WiFi.pak" 2>/dev/null
 while : ; do
 	rm -f /tmp/next /tmp/poweroff
 	minui.elf >> "$LOG" 2>&1

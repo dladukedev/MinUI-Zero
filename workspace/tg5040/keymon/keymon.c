@@ -21,12 +21,7 @@
 
 #define VOLUME_MIN 		0
 #define VOLUME_MAX 		20
-#define BRIGHTNESS_MIN 	-7 // night steps, = platform.h (msettings.c SetBrightness maps them)
-#define BRIGHTNESS_MAX 	10
 
-#define CODE_MENU0		314
-#define CODE_MENU1		315
-#define CODE_MENU2		316
 #define CODE_PLUS		115
 #define CODE_MINUS		114
 #define CODE_MUTE		1
@@ -153,7 +148,6 @@ int main (int argc, char *argv[]) {
 	
 	uint32_t input;
 	uint32_t val;
-	uint32_t menu_pressed = 0;
 	
 	uint32_t up_pressed = 0;
 	uint32_t up_just_pressed = 0;
@@ -210,15 +204,6 @@ int main (int argc, char *argv[]) {
 			}
 			if (!missing || (int32_t)(now - reopen_until) >= 0) reopening = 0;
 		}
-		// NO idle-based "we must have slept" reset here. It used to clear the held keys whenever
-		// now-then>1000, which was safe only while this loop spun at 60fps (upstream/NextUI still do).
-		// Since b8f15298 made poll() BLOCK, sitting idle for minutes is normal and says nothing about
-		// sleeping -- so merely HOLDING the MENU/logo button for over a second cleared menu_pressed,
-		// and the volume press that followed adjusted volume instead of brightness. That is the
-		// "brightness bar shows but the volume keys do nothing" report (r/trimui, Brick Pro, v1.7.4;
-		// reproduced on device 2026-09-07: hold logo >1s then press volume = no brightness change,
-		// press immediately = works). A real sleep is detected below by STALE EVENTS instead, which
-		// is the actual signal the reset always wanted.
 
 		for (int i=0; i<INPUT_COUNT; i++) {
 			input = inputs[i];
@@ -228,7 +213,6 @@ int main (int argc, char *argv[]) {
 					// Its matching release may never come, so forget held keys HERE -- where we have
 					// evidence of the gap -- then drop the stale event. Fresh events later in this
 					// same batch still register normally against the cleared state.
-					menu_pressed = 0;
 					up_pressed = up_just_pressed = 0;
 					down_pressed = down_just_pressed = 0;
 					up_repeat_at = 0;
@@ -250,12 +234,6 @@ int main (int argc, char *argv[]) {
 				if (( ev.type != EV_KEY ) || ( val > REPEAT )) continue;
 				printf("code: %i (%i)\n", ev.code, val); fflush(stdout);
 				switch (ev.code) {
-					case CODE_MENU0:
-					case CODE_MENU1:
-					case CODE_MENU2:
-						menu_pressed = val;
-					break;
-					break;
 					case CODE_PLUS:
 						up_pressed = up_just_pressed = val;
 						if (val) up_repeat_at = now + 300;
@@ -271,33 +249,19 @@ int main (int argc, char *argv[]) {
 		}
 		
 		if (up_just_pressed || (up_pressed && now>=up_repeat_at)) {
-			if (menu_pressed) {
-				printf("brightness up\n"); fflush(stdout);
-				int b = GetBrightness(); // signed: night steps go below 0, and val is uint32_t
-				if (b<BRIGHTNESS_MAX) SetBrightness(b+1);
-			}
-			else {
-				printf("volume up\n"); fflush(stdout);
-				val = GetVolume();
-				if (val<VOLUME_MAX) SetVolume(++val);
-			}
-			
+			printf("volume up\n"); fflush(stdout);
+			val = GetVolume();
+			if (val<VOLUME_MAX) SetVolume(++val);
+
 			if (up_just_pressed) up_just_pressed = 0;
 			else up_repeat_at += 100;
 		}
 		
 		if (down_just_pressed || (down_pressed && now>=down_repeat_at)) {
-			if (menu_pressed) {
-				printf("brightness down\n"); fflush(stdout);
-				int b = GetBrightness(); // signed: as a uint32_t, val > -3 was never true and brightness down died
-				if (b>BRIGHTNESS_MIN) SetBrightness(b-1);
-			}
-			else {
-				printf("volume down\n"); fflush(stdout);
-				val = GetVolume();
-				if (val>VOLUME_MIN) SetVolume(--val);
-			}
-			
+			printf("volume down\n"); fflush(stdout);
+			val = GetVolume();
+			if (val>VOLUME_MIN) SetVolume(--val);
+
 			if (down_just_pressed) down_just_pressed = 0;
 			else down_repeat_at += 100;
 		}

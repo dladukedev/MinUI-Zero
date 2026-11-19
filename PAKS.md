@@ -2,9 +2,7 @@
 
 A pak is just a folder with a ".pak" extension that contains a shell script named "launch.sh". 
 
-There are two kinds of paks, emulators and tools. Emulator paks live in the Emus folder. Tool paks live in the Tools folder. These two folders live at the root of your SD card. Extra paks should never be added to the hidden ".system" folder at the root of the SD card. This folder is deleted and replaced every time a user updates MinUI.
-
-Paks are platform specific. Inside the Emus and Tools folders you will find (or need to create) platform folders. MinUI Zero flagship platform is "tg5040" (the Trimui Brick, Brick Pro and Smart Pro), all lowercase. Alpha builds add "miyoomini" and "h700".
+Emulator paks live in `Emus/<platform>/` at the SD card root. Use `tg5040` for TrimUI Brick, Brick Pro, and Smart Pro, `miyoomini` for Miyoo, and `h700` for Anbernic. The updater replaces the hidden `.system` folder, so keep custom emulator paks under `Emus`.
 
 The tg5040 platform covers three devices with unique qualities. MinUI differentiates them with the `DEVICE` envar: "brick" for the Trimui Brick, "brickpro" for the Trimui Brick Pro, and unset on the Smart Pro. A pak that tests for the Brick must accept BOTH "brick" and "brickpro", or it will silently take the Smart Pro branch on a Brick Pro. A pak can choose to use or ignore this envar.
 
@@ -107,7 +105,7 @@ MinUI currently only supports the RGB565 pixel format and does not implement the
 ## Native Media Player for H700
 
 The optional H700 Media Player uses MinUI Zero's display, controls, settings and named lists.
-It installs on the card and adds Music to the main list. Initial validation
+It installs on the card and opens Movies and Music from the ROM library. Initial validation
 targets the RG28XX. Other platforms need their own playback runtime and hardware validation.
 
 ### Build and install
@@ -124,20 +122,24 @@ Only the optional build takes this SDK as input.
 
 Run `make h700-media H700_MPV_SDK=/absolute/path/to/sdk`. Copy the `Emus` folder
 from `workspace/all/media/build/h700/` onto the card. Use a Zero launcher built
-from this tree for the media-specific filtering and launch behavior. If you installed
-the earlier Music shortcut, remove its `Tools/h700/Music.pak` folder from the card.
+from this tree for the media-specific filtering and launch behavior.
 
 ### Use
 
 - Put MP4 files in `Roms/Movies (MEDIA)/`. Movies appears alongside the game systems.
   Start with H.264/AAC at 480p.
-- In playback, **A** pauses or resumes, **Left/Right** seek, and a tap of **M** returns to MinUI.
-  While paused, **Y** opens list membership. Choose a list under **Settings → Focus List**
+- In movies, **Start** pauses or resumes, **Left/Right** seek 10 seconds, and a tap of **M** returns to MinUI.
+  **L1/R1** jump to the previous or next embedded chapter when available.
+  Highlight a movie or album in MinUI and press **Y** to edit its lists. **Y** also
+  works while playback is paused. Choose a list under **Settings → Focus List**
   and turn **Focus** on to show that list on the main menu.
-- Put music in `Music/Album Name/` and open **Music** in the main list. Select an album
+- Put music in `Roms/Music (MEDIA)/Album Name/` and open **Music** alongside the game systems. Select an album
   to play its MP3, FLAC, or M4A (AAC or Apple Lossless) tracks in numbered filename order.
-  Now Playing shows cover art, track tags, and elapsed and total time. **L1/R1** change tracks,
-  **Y** edits the current track's lists while paused, and **B** returns to albums.
+  Now Playing shows cover art, track tags, and elapsed and total time. **A** pauses or resumes, **L1/R1** change tracks,
+  **Y** edits the album's lists while paused, and **B** returns to MinUI.
+- If you used the old card-root `Music/` folder, move its album folders into
+  `Roms/Music (MEDIA)/`. Existing list entries for individual tracks still open if the
+  tracks keep their album and file names.
 
 ### Artwork
 
@@ -148,7 +150,7 @@ beside the content and keep its full filename, for example
 
 Music looks inside each album folder for `cover.png`, `cover.jpg`, `cover.jpeg` or
 `cover.jpb`. A `.jpb` file can contain JPEG data. Artwork appears in the lower-right
-corner of the lists, including Favorites and Focus for games and movies.
+corner of the lists, including Favorites and Focus for games, movies, and albums.
 
 ### RG28XX BaseOS development install
 

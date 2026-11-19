@@ -4,8 +4,8 @@
 # minui-frontend.sh runs this at the top of every boot, before anything starts from the card.
 #
 # This file lives on the rootfs and a zip never replaces it, so a bad update cannot break the thing that applies
-# the next one. Only the card payload updates this way: .system (the launcher, emulator, cores, paks, settings and
-# the card copy of minui-frontend.sh) and Tools. The kernel, boot files and rootfs still change by reflashing.
+# the next one. This updates the card payload under .system, including the launcher, emulator, cores, paks, settings and the
+# card copy of minui-frontend.sh. The kernel, boot files and rootfs still change by reflashing.
 #
 # Order, so no step can leave the card worse than it found it:
 #   0. card-fsck.sh repaired the card's filesystem before it was mounted (boots with a MinUI.zip only). A card it
@@ -15,17 +15,15 @@
 #      Either failure KEEPS the zip, with a note.
 #   3. Extract into a staging folder. Nothing live changes until the whole payload is on the card and checked.
 #   4. Swap: rename .system/h700 and .system/res aside and the staged ones into place (renames on one FAT, so no
-#      second copy of the data), then merge Tools/h700 and version.txt, sync, and only then delete the old folders,
+#      second copy of the data), then copy version.txt, sync, and only then delete the old folders,
 #      the staging folder and the archive. A swap replaces the whole folder, so files a release drops are gone
 #      too (a plain copy-over left them behind, and a stale library in .system/h700/lib shadows the rootfs one).
 #      A journal file marks the swap: a power cut anywhere in it is finished or undone at the next boot, before
 #      anything runs from the card, and the archive is still there to install again.
 # A note in MinUI-update-failed.txt at the card root says what went wrong; a later success deletes it.
 #
-# Only .system/h700, .system/res, .system/version.txt and Tools/h700 are installed; anything else in the archive
-# (other platforms, .userdata, Saves) is ignored. Tools/h700 is merged, never swapped: users install community
-# tool paks there. Device state is never taken from the zip: .system/h700/board (the picked model, written by the
-# picker, the only file anything writes into .system/h700 at runtime) is carried over from the live folder.
+# Only .system/h700, .system/res and .system/version.txt are installed. The updater carries over
+# .system/h700/board from the live folder to preserve the model selected on this device.
 
 SDCARD_PATH=${SDCARD_PATH:-/mnt/mmc}
 UPDATE_PATH="$SDCARD_PATH/MinUI.zip"
@@ -168,7 +166,7 @@ elif "$UNZIP" -oq "$UPDATE_PATH" -d "$STAGE" && [ -f "$STAGE/.system/h700/paks/M
 	rm -f "$STAGE/.system/h700/board"
 	_ok=1
 	[ -f "$SDCARD_PATH/.system/h700/board" ] && { cp -f "$SDCARD_PATH/.system/h700/board" "$STAGE/.system/h700/board" || _ok=0; }
-	mkdir -p "$SDCARD_PATH/.system" "$SDCARD_PATH/Tools" || _ok=0
+	mkdir -p "$SDCARD_PATH/.system" || _ok=0
 	# a leftover .old must be gone before the swap: mv onto an existing folder moves INTO it, and an undo would then
 	# restore that nested tree
 	for _d in $SWAP_DIRS; do rm -rf "$SDCARD_PATH/$_d.old"; [ ! -e "$SDCARD_PATH/$_d.old" ] || _ok=0; done
@@ -183,9 +181,8 @@ elif "$UNZIP" -oq "$UPDATE_PATH" -d "$STAGE" && [ -f "$STAGE/.system/h700/paks/M
 		done
 	fi
 	if [ $_ok = 1 ]; then
-		# outside the swap, merged: version.txt is one file, and Tools/h700 also holds the user's own tool paks
+		# version.txt is copied outside the directory swap
 		cp -f "$STAGE/.system/version.txt" "$SDCARD_PATH/.system/" || _ok=0
-		[ -d "$STAGE/Tools/h700" ] && { cp -rf "$STAGE/Tools/h700" "$SDCARD_PATH/Tools/" || _ok=0; }
 	fi
 	# commit before discarding the way back (the old folders and the archive)
 	sync

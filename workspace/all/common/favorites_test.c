@@ -8,6 +8,7 @@
 // used the right key and hid the bug on every test device.
 
 #include <ctype.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -176,11 +177,25 @@ int main(void) {
 	ck(!strcmp(focus, "Weekend Picks"), "resolves saved name to the configured spelling");
 	const char* song = SDCARD_PATH "/Music/Album/A song.flac";
 	card_file("/Music/Album/A song.flac", "");
+	char album[] = MUSIC_PATH "/Album (Live)";
+	card_file("/Roms/Music (MEDIA)/Album (Live)/cover.jpg", "");
+	ck(!favoriteAvailable(album), "an album with only artwork is ignored");
+	card_file("/Roms/Music (MEDIA)/Album (Live)/01.M4A", "");
+	ck(favoriteAvailable(album) && Lists_toggle(focus, album), "a playable album can join a named list");
 	ck(Lists_toggle(focus, song) && Lists_has(focus, song) && !Lists_has("Favorites", song),
 	   "music membership is independent between lists");
 	Array* entries = getList(focus);
-	ck(entries->count == 1 && ((Entry*)entries->items[0])->type == ENTRY_TRACK,
-	   "stored music launches as a track");
+	ck(entries->count == 2 && ((Entry*)entries->items[0])->type == ENTRY_TRACK
+	   && ((Entry*)entries->items[1])->type == ENTRY_ALBUM
+	   && !strcmp(((Entry*)entries->items[1])->name, "Album (Live)"),
+	   "a named list opens legacy tracks and whole albums with their folder names");
+	EntryArray_free(entries);
+	card_file("/Roms/Music (MEDIA)/Album/A song.flac", "");
+	char moved[MAX_PATH];
+	ck(unlink(song) == 0 && resolveLegacyMusicTrack(song, moved) == moved
+	   && !strcmp(moved, MUSIC_PATH "/Album/A song.flac"), "old track membership follows a moved album");
+	entries = getList(focus);
+	ck(entries->count == 2, "the list keeps the moved track and the album");
 	EntryArray_free(entries);
 	ck(Lists_toggle(focus, song) && !Lists_has(focus, song), "toggling again removes the song");
 	card_file("/lists.txt", "Kids\n");

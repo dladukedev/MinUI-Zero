@@ -125,7 +125,7 @@ extern int h700_has_l3, h700_has_r3;
 #define BTN_SLEEP 			BTN_POWER
 #define BTN_WAKE 			BTN_POWER
 #define BTN_MOD_VOLUME 		BTN_NONE
-#define BTN_MOD_BRIGHTNESS 	BTN_MENU
+#define BTN_MOD_BRIGHTNESS 	BTN_NONE
 #define BTN_MOD_PLUS 		BTN_PLUS
 #define BTN_MOD_MINUS 		BTN_MINUS
 

@@ -13,7 +13,7 @@ NO_LISTS="$CARD/no-lists"
 LOCK_LISTS="$CARD/lock-lists"
 FOCUS="$CARD/focus"
 FOCUS_LIST="$CARD/focus-list.txt"
-HIDE_TOOLS="$CARD/hide-tools"
+MEDIA_ICONS="$CARD/media-icons.txt"
 NO_HINTS="$CARD/no-hints"
 DEEP_SLEEP_OFF="$SHARED/disable-deep-sleep"
 WTXT="$CARD/wifi.txt"
@@ -83,12 +83,11 @@ while :; do
 	if has_flag "$FOCUS"; then FOCUS_ON=On; else FOCUS_ON=Off; fi
 	LIST_VALUES=$(settings.elf --list-names | awk '{ printf "%s%s", NR == 1 ? "" : "|", $0 }')
 	LIST_CURRENT=$(settings.elf --focus-list)
-	set -- "$@" focus "Focus" "Off|On" "$FOCUS_ON" "On: show your chosen list on the main menu.\nPress START to open Settings."
+	set -- "$@" focus "Focus" "Off|On" "$FOCUS_ON" "On: show your chosen list on the main menu.\nSELECT + START opens Settings."
 	set -- "$@" focus_list "Focus List" "${LIST_VALUES:-Favorites}" "${LIST_CURRENT:-Favorites}" "Choose the list to show in Focus Mode."
-	if [ "$DEVICE" != rg28xx-h ]; then
-		if has_flag "$HIDE_TOOLS"; then TOOLS=Hidden; else TOOLS=Shown; fi
-		set -- "$@" tools "Tools" "Shown|Hidden" "$TOOLS" "Hidden: SELECT + START at the main menu\nstill opens Tools."
-	fi
+	ICON_MODE=$(sed -n '1{s/\r.*//;p;q;}' "$MEDIA_ICONS" 2>/dev/null)
+	case "$ICON_MODE" in All|None) ;; *) ICON_MODE=Lists ;; esac
+	set -- "$@" media_icons "Media Icons" "All|Lists|None" "$ICON_MODE" "All: include game folders.\nLists: Favorites, named lists, Focus and Recents."
 	set -- "$@" hints "Menu Hints" "On|Off" "$(flag_off "$NO_HINTS")" "On: button hints under each list.\nOff: hidden, and lists show one more row."
 	# deep sleep exists on TrimUI and Anbernic; the Miyoo cannot (its bin/suspend is the faux sleep). On h700 only
 	# the boards that carry the sleep flag (bin/board; PLAT_supportsDeepSleep reads the same table) suspend.
@@ -136,7 +135,7 @@ while :; do
 	if [ -f "$USERDATA_PATH/show_24hour" ]; then NOW=$(date '+%H:%M'); else NOW=$(date '+%l:%M %p' | sed 's/^ *//'); fi
 	set -- "$@" datetime "Date & Time" "" "$NOW" "Press A to set. The clock can also\nshow on the main menu."
 
-	OUT=$(settings.elf --title "Settings" "$@")
+	OUT=$(settings.elf --title "Settings" --brightness "$@")
 	AGAIN=0
 	while IFS= read -r line; do
 		case "$line" in
@@ -151,12 +150,9 @@ while :; do
 			focus_list=*)
 				printf '%s\n' "${line#focus_list=}" > "$FOCUS_LIST.tmp" &&
 					mv "$FOCUS_LIST.tmp" "$FOCUS_LIST" ;;
-			tools=Shown)   clear_flag "$HIDE_TOOLS" ;;
-			tools=Hidden)
-				if confirm.elf "Hide Tools?
-
-SELECT + START at the main menu
-opens Tools anyway." "HIDE" "BACK"; then touch "$HIDE_TOOLS"; else AGAIN=1; fi ;;
+			media_icons=All|media_icons=Lists|media_icons=None)
+				printf '%s\n' "${line#media_icons=}" > "$MEDIA_ICONS.tmp" &&
+					mv "$MEDIA_ICONS.tmp" "$MEDIA_ICONS" ;;
 			hints=On)      clear_flag "$NO_HINTS" ;;
 			hints=Off)     touch "$NO_HINTS" ;;
 			deepsleep=On)  rm -f "$DEEP_SLEEP_OFF" ;;

@@ -41,33 +41,21 @@ case "$TARGET" in
 	*:*) PORT=${TARGET##*:}; TARGET=${TARGET%:*} ;;
 esac
 
-# TWO PAYLOAD ROOTS, not one. `make <platform>` stages BOTH build/PAYLOAD/.system/<platform> and
-# build/PAYLOAD/Tools/<platform>, which land on the card at /mnt/SDCARD/.system/<platform> and
-# /mnt/SDCARD/Tools/<platform>. Syncing only the first is the same partial-deploy bug this script
-# was written to prevent, and it bit exactly that way on 2026-08-30: the Tools paks draw their UI
-# with their OWN binaries (Input.pak/minput.elf, and the settings.elf, clock.elf, confirm.elf and
-# say.elf the others call), all of which compute geometry from platform.h. A Brick Pro therefore
-# kept rendering Tools at Smart Pro size after a "successful" deploy that reported a full match,
-# because the entire Tools half of the payload was never examined. Worse, MinUI.pak/launch.sh
-# re-arms the undervolt harness from the pak (then under Tools/, now .system/<platform>/paks) at every boot, so the consumer updated while the
-# producer did not. Sync every root or the "whole-tree" guarantee in the header above is a lie.
 SRC=$PAYLOAD/.system/$PLATFORM
 DST=$DEVROOT/.system/$PLATFORM
-SRC2=$PAYLOAD/Tools/$PLATFORM
-DST2=$DEVROOT/Tools/$PLATFORM
 # .tmp_update is the BOOT DISPATCH (tg5040.sh, updater, the boot artwork). It is not per-platform:
 # the staged directory is shared, and it is what runs before the launcher on every boot. Omitting
 # it meant a change to install/boot.sh could never reach a device, which is precisely how the
-# LED-timing fix appeared to do nothing after a "successful" deploy (2026-08-30). Third root.
-SRC3=$PAYLOAD/.tmp_update
-DST3=$DEVROOT/.tmp_update
+# LED-timing fix appeared to do nothing after a "successful" deploy (2026-08-30).
+SRC_BOOT=$PAYLOAD/.tmp_update
+DST_BOOT=$DEVROOT/.tmp_update
 # .system/res is the SHARED asset root -- the sprite sheets, the font, the grid/line art. It sits
 # beside .system/<platform>, not inside it, so the per-platform root above walks straight past it.
 # That was invisible while the sheets never changed; the Brick Pro's assets@2.5x.png broke the
 # assumption, and a binary that selects a sheet its card does not carry does not degrade, it
-# segfaults (api.c calls IMG_Load then hands the result to SDLX_SetAlpha). Fourth root.
-SRC4=$PAYLOAD/.system/res
-DST4=$DEVROOT/.system/res
+# segfaults (api.c calls IMG_Load then hands the result to SDLX_SetAlpha).
+SRC_RES=$PAYLOAD/.system/res
+DST_RES=$DEVROOT/.system/res
 
 [ -d "$SRC" ] || { echo "no build payload at $SRC — run: make PLATFORMS=$PLATFORM $PLATFORM"; exit 1; }
 [ -f "$LATEST" ] || { echo "no $LATEST — build did not complete"; exit 1; }
@@ -117,7 +105,6 @@ GRAND_SENT=0
 sync_root() {
 SRC=$1; DST=$2; LABEL=$3
 if [ ! -d "$SRC" ]; then
-	# A platform without curated Tools is legitimate; say so rather than silently skipping.
 	echo "--- $LABEL: no staged payload at $SRC, skipping"
 	return 0
 fi
@@ -200,14 +187,11 @@ echo "  ok   $LABEL: all $TOTAL files match the build"
 return 0
 }
 
-# Every staged root, in order. .system is required; Tools is skipped when a platform ships none.
-# Report the UNION at the end: a per-root "nothing to do" printed alone is the same false green
-# that let the Tools half go unexamined for a whole day.
+# Sync each staged root before reporting the combined result.
 sync_root "$SRC"  "$DST"  ".system"     || exit 1
-sync_root "$SRC2" "$DST2" "Tools"       || exit 1
-[ -d "$SRC3" ] && { sync_root "$SRC3" "$DST3" ".tmp_update" || exit 1; }   # h700 stages neither of these
-[ -d "$SRC4" ] && { sync_root "$SRC4" "$DST4" ".system/res" || exit 1; }
-# version.txt (and commits.txt) live at the .system ROOT, in none of the four synced roots -- the
+[ -d "$SRC_BOOT" ] && { sync_root "$SRC_BOOT" "$DST_BOOT" ".tmp_update" || exit 1; }   # h700 stages neither of these
+[ -d "$SRC_RES" ] && { sync_root "$SRC_RES" "$DST_RES" ".system/res" || exit 1; }
+# version.txt (and commits.txt) live at the .system ROOT, in none of the synced roots -- the
 # same blind-spot class as .system/res. Left unsynced, a dev card reports the version of whatever
 # zip it was FIRST installed from forever (this one said v1.5.5 through twelve deploys of v1.6.1).
 for VF in version.txt commits.txt; do

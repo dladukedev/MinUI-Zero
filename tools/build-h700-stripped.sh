@@ -889,24 +889,16 @@ mkdir -p "$STAGE/.system/h700/bin" "$STAGE/.system/h700/lib" "$STAGE/.system/h70
 # emu pak). h700-only for now (tg5040/miyoomini ship a zip onto the user card, not a flashed image).
 cp "$REPO/workspace/all/minui/build/h700/minui.elf"     "$STAGE/.system/h700/bin/"
 cp "$REPO/workspace/all/minarch/build/h700/minarch.elf" "$STAGE/.system/h700/bin/"
-# Shared UI helpers every tool pak calls by bare name (the frontend puts this dir on PATH). Without
-# them the Deep Sleep tool, the only way to turn deep sleep OFF without ssh, now that it ships on
-# by default, dies at its first confirm.elf.
+# Shared UI helpers used by the Settings pak. The frontend puts this directory on PATH.
 for _h in confirm say settings clock status; do
 	cp "$REPO/workspace/all/$_h/build/h700/$_h.elf" "$STAGE/.system/h700/bin/" 2>/dev/null || \
 		{ echo "ERROR: $_h.elf missing for h700, run 'make h700-build' first"; exit 1; }
 done
-# night shade for programs that draw through fb0 (Tools > Files): workspace/h700/tools/nightlayer.c
-cp "$REPO/workspace/h700/tools/build/nightlayer" "$STAGE/.system/h700/bin/" || \
-	{ echo "ERROR: nightlayer missing for h700, run 'make h700-build' first"; exit 1; }
 # pre-kernel boot time for the dev-card boot receipt (minui-frontend.sh): workspace/h700/tools/bootclock.c
 cp "$REPO/workspace/h700/tools/build/bootclock" "$STAGE/.system/h700/bin/" || \
 	{ echo "ERROR: bootclock missing for h700, run 'make h700-build' first"; exit 1; }
 cp "$REPO/workspace/h700/libmsettings/libmsettings.so"  "$STAGE/.system/h700/lib/"
 cp "$ASSETS/sdl2_ttf/libSDL2_ttf-2.0.so.0" "$STAGE/.system/h700/lib/"   # lean font library, first on the menu library path (sdl2_ttf/build.sh)
-# card-side libs (2026-09-17): libnl-tiny.so for hostapd (both lifted from the TrimUI firmware,
-# same aarch64 glibc; Device Sync hosts its hotspot with hostapd, wpa_supplicant AP mode dies
-# on the RTL8821CS when a client associates)
 for _l in "$REPO"/skeleton/SYSTEM/h700/lib/*; do [ -f "$_l" ] && cp "$_l" "$STAGE/.system/h700/lib/"; done
 cp "$REPO/skeleton/SYSTEM/tg5040/bin/dropbearmulti"     "$STAGE/.system/h700/bin/dropbearmulti"  # ssh (openssh stripped); aarch64, shared with tg5040
 chmod +x "$STAGE/.system/h700/bin/dropbearmulti"
@@ -930,38 +922,6 @@ echo "$PAYLOAD_MIN_ROOTFS" > "$STAGE/.system/h700/min-rootfs"   # card-update.sh
 # menu offered choices that silently did nothing (Dan 2026-08-11). minarch reads SYSTEM_PATH/system.cfg.
 [ -f "$REPO/skeleton/SYSTEM/h700/system.cfg" ] && \
 	cp "$REPO/skeleton/SYSTEM/h700/system.cfg" "$STAGE/.system/h700/system.cfg"
-# Tools paks live at the CARD ROOT (Tools/<platform>/), not in .system — that is where minui scans
-# (minui.c: SDCARD_PATH "/Tools/" PLATFORM) and where users drop community tools. h700 shipped none
-# at all while the Brick ships five; Clock is the first (parity audit 2026-08-10). clock.elf is the
-# shared workspace/all/clock binary, already built for this platform by `make h700-build`.
-if [ -d "$REPO/skeleton/EXTRAS/Tools/h700" ]; then
-	mkdir -p "$STAGE/Tools/h700"
-	cp -R "$REPO"/skeleton/EXTRAS/Tools/h700/* "$STAGE/Tools/h700/"
-	# clock.elf now ships in .system/h700/bin (Settings > Date & Time, 2026-09-16), copied above
-	[ -f "$REPO/workspace/all/minput/build/h700/minput.elf" ] && \
-		cp "$REPO/workspace/all/minput/build/h700/minput.elf" "$STAGE/Tools/h700/Input.pak/"
-	# Files ships the h700 build of DinguxCommander (same source and libs as the Brick's, which
-	# resolve on the lean rootfs, checked on-device; but the PLATFORM_H700 key table, because the H's
-	# pad arrives as keyboard keys and the Brick's joystick table left it unusable, 2026-09-15). It is
-	# produced by workspace/tg5040/makefile alongside the Brick binary. Refuse to ship the Brick
-	# binary in its place: that is exactly the broken state this replaces.
-	DC="$REPO/workspace/tg5040/other/DinguxCommander-sdl2"
-	if [ -d "$STAGE/Tools/h700/Files.pak" ]; then
-		[ -f "$DC/DinguxCommander-h700" ] || { echo "ERROR: DinguxCommander-h700 missing; run 'make tg5040' (its early target builds both Files binaries)"; exit 1; }
-		cp "$DC/DinguxCommander-h700" "$STAGE/Tools/h700/Files.pak/DinguxCommander"
-		cp -R "$DC/res" "$STAGE/Tools/h700/Files.pak/" 2>/dev/null || true
-	fi
-	# File Transfer (FTP + Browser, 2026-10-08): the Brick's own busybox ftpd and dufs, built and verified by
-	# workspace/tg5040/makefile (pinned commit + patch, build stamp; dufs by hash). Both aarch64: busybox links
-	# glibc, which this rootfs has; dufs is static. USB rows are TrimUI only (gadget path unverified here).
-	FT="$STAGE/Tools/h700/File Transfer.pak"
-	if [ -d "$FT" ]; then
-		sh "$REPO/tools/h700-check-ft-bins.sh" "$REPO" || exit 1 # the pins, not just presence (Codex review 2026-10-09)
-		for _f in busybox dufs; do
-			cp "$REPO/workspace/tg5040/other/$_f/$_f" "$FT/"
-		done
-	fi
-fi
 # CORE COVERAGE GATE. The image advertises one pak per system, but the cores are whatever happens
 # to be sitting in the tg5040 output directory, so a partially built core tree silently produced an
 # image where two thirds of the menu cannot launch anything. That shipped: v1.6.0 as first built had
@@ -1082,10 +1042,10 @@ python3 "$REPO/tools/h700-image/gpt.py" "$IMG" $TOTAL $P5_LAST $P6_FIRST $P6_LAS
 rm -f "$OUT_DIR/p5.img" "$OUT_DIR/p6.img"
 xz -9 -T0 -f -k "$IMG"
 # MinUI.zip: the card payload of this same build, for updating a card without a reflash (card-update.sh on the
-# device installs it at boot). .system and Tools only; never the picked model, a dev flag or a key.
+# device installs it at boot). .system only; never the picked model, a dev flag or a key.
 ZIP="${IMG%.img}.zip"; ZIP="${ZIP%-$DEVICE.zip}-update.zip"   # -update: tells it apart from the -all image on the release page
 rm -f "$ZIP"
-(cd "$STAGE" && COPYFILE_DISABLE=1 zip -qrX "$ZIP" .system Tools -x .system/h700/board -x '*/.DS_Store' -x '*/._*')
+(cd "$STAGE" && COPYFILE_DISABLE=1 zip -qrX "$ZIP" .system -x .system/h700/board -x '*/.DS_Store' -x '*/._*')
 unzip -tqq "$ZIP" || { echo "ERROR: $ZIP fails its CRC test"; exit 1; }   # the data, not just the listing (Codex review 2026-11-04)
 unzip -l "$ZIP" | grep -q '\.system/h700/paks/MinUI\.pak/launch\.sh' || { echo "ERROR: $ZIP lacks the h700 launcher"; exit 1; }
 ! unzip -l "$ZIP" | grep -q '\.system/h700/board$' || { echo "ERROR: $ZIP carries .system/h700/board"; exit 1; }

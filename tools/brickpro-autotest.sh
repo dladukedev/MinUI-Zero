@@ -115,7 +115,7 @@ check_log() { # <name> <TAG>
 	if [ ! -s "$ART/$1.log" ]; then fail "$name: no log captured"; return; fi
 	# GEOMETRY RECEIPT. This had no else branch, so it could only ever PASS: a log showing Smart
 	# Pro geometry produced silence, not a failure, and the suite reported 21/22 green while three
-	# Tools rendered at the wrong size (2026-08-30). An assertion that cannot fail is not a test.
+	# Settings helpers rendered at the wrong size (2026-08-30). An assertion that cannot fail is not a test.
 	# Also assert the WRONG geometry is absent, because the vendor prints panel modes of its own
 	# and a bare "1024x768" match can come from a line the frontend did not write.
 	if grep -q "1024x768" "$ART/$1.log" 2>/dev/null && ! grep -q "1280x720" "$ART/$1.log" 2>/dev/null; then
@@ -144,21 +144,12 @@ else
 	fail "PS: no .cue found under Ace Combat 2"
 fi
 
-# --- TOOLS PAKS: the surface that actually broke ------------------------------------------------
-# Every launch above is an Emus pak, so the suite passed while Optimize CPU / Deep Sleep / Stay
-# Awake rendered at Smart Pro size. Those paks draw with their OWN binaries (clock.elf, minput.elf,
-# and the confirm.elf/say.elf the others call), which live under Tools/ and are deployed by a
-# DIFFERENT payload root. Assert the binaries on the card are the ones this build produced; that is
-# what a stale-payload bug actually looks like from here, and it needs no screen to detect.
 note ""
-note "=== Tools payload freshness (the stale-binary class)"
-for f in ".system/tg5040/bin/confirm.elf" ".system/tg5040/bin/say.elf" \
-         ".system/tg5040/bin/settings.elf" ".system/tg5040/bin/clock.elf" "Tools/tg5040/Input.pak/minput.elf"; do
-	LOCAL=""
-	case "$f" in
-		.system/*) LOCAL="build/PAYLOAD/${f#.system/}" ; LOCAL="build/PAYLOAD/.system/${f#.system/}" ;;
-		Tools/*)   LOCAL="build/PAYLOAD/$f" ;;
-	esac
+note "=== Settings payload freshness"
+for f in ".system/tg5040/paks/Settings.pak/launch.sh" \
+         ".system/tg5040/bin/confirm.elf" ".system/tg5040/bin/say.elf" \
+         ".system/tg5040/bin/settings.elf" ".system/tg5040/bin/clock.elf"; do
+	LOCAL="build/PAYLOAD/$f"
 	if [ ! -f "$LOCAL" ]; then
 		note "  skip $f (not staged locally; run make tg5040 first)"
 		continue

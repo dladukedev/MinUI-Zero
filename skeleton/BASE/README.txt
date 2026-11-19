@@ -54,37 +54,21 @@ power on. It updates in place; your roms, saves, and settings are untouched.
 ----------------------------------------------------------------------------
 Shortcuts
 
-Brightness: MENU + VOLUME UP or VOLUME DOWN Sleep:      POWER Wake:
-POWER Mute:       FN switch
+Brightness: SELECT + START opens Settings. Use Left or Right on Brightness.
+Volume: VOLUME UP or VOLUME DOWN
+Sleep and wake: POWER
+Mute: FN switch
 
 ----------------------------------------------------------------------------
 Sleep, quicksave & auto-resume
 
 A short press of POWER sleeps the device. After two minutes asleep it
 suspends to RAM: the device goes fully cold and wakes instantly, right where
-you left off. To disable suspend, set Tools > Settings > Deep Sleep to Off.
-Sleep then behaves like stock MinUI and the device powers off on a timer
-instead.
+you left off. To disable suspend, press SELECT + START to open Settings
+and set Deep Sleep to Off. The device then powers off on a sleep timer.
 
 MinUI creates a quicksave when powering off in-game and resumes from it
 automatically on the next boot.
-
-----------------------------------------------------------------------------
-File transfer
-
-Tools > File Transfer moves files without taking the card out.
-
-USB Drive (TrimUI only): the card shows up on a computer as a drive. When you're done,
-eject it on the computer, then unplug or press A. The device checks the
-card and restarts.
-
-USB (MTP) (TrimUI only): no restart. Windows and Android open it directly; a Mac needs
-an MTP app such as OpenMTP.
-
-FTP and Browser (need WiFi, see wifi.txt): run over WiFi while their screen
-is open, with user "minui" and a one-time password shown on screen. FTP is
-for FTP apps; Browser works in any web browser, and Finder or Windows
-Explorer can connect to the same address as a network drive.
 
 ----------------------------------------------------------------------------
 Roms
@@ -158,17 +142,11 @@ neogeo.zip      .Neo Geo Bios mslug.zip Metal Slug
 ----------------------------------------------------------------------------
 A more minimal menu
 
-Two empty files at the card root strip the menu down further, and each works
-with or without a ".txt" extension. Delete the file to restore the default.
+Create no-recents or no-recents.txt at the card root to hide Recently
+Played and stop recording plays. Delete the file to re-enable it.
 
-no-recents   hides the Recently Played row and stops recording plays.
-hide-tools   hides the Tools folder. Hold SELECT and press START at the
-main menu to open Tools anyway.
-
-For a full lockdown instead of a declutter, use simple mode: create an empty
-file named "enable-simple-mode" (no extension) in "/.userdata/shared/". It
-hides Tools with no escape hatch and replaces Options with Reset in the
-in-game menu, which is handy for handing the device to kids.
+Create an empty enable-simple-mode file in /.userdata/shared/ to disable
+launcher Settings and replace Options with Reset in the in-game menu.
 
 ----------------------------------------------------------------------------
 Advanced

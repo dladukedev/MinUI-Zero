@@ -25,7 +25,6 @@ endif
 	cd ./all/minui/ && make clean && make
 	cd ./all/minarch/ && make clean && make
 	cd ./all/clock/ && make
-	cd ./all/minput/ && make
 	cd ./all/syncsettings/ && make
 	cd ./all/say/ && make
 	cd ./all/confirm/ && make
@@ -65,7 +64,6 @@ endif
 	cd ./all/minui/ && make clean && make
 	cd ./all/minarch/ && make clean && make
 	cd ./all/clock/ && make
-	cd ./all/minput/ && make
 	cd ./all/syncsettings/ && make
 	cd ./all/say/ && make
 	cd ./all/confirm/ && make
@@ -87,7 +85,6 @@ endif
 	cd ./all/minui/ && make clean
 	cd ./all/minarch/ && make clean
 	cd ./all/clock/ && make clean
-	cd ./all/minput/ && make clean
 	cd ./all/syncsettings/ && make clean
 	cd ./all/say/ && make clean
 	cd ./all/confirm/ && make clean

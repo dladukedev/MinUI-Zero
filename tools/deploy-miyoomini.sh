@@ -55,7 +55,7 @@ echo "build  : $(cat ./build/latest.txt)"
 
 $SSH "$TARGET" true 2>/dev/null || {
 	echo "device unreachable at $TARGET:$PORT"
-	echo "  - power it on; run Tools > SSH once per boot (it insmods the wifi module)"
+	echo "  - power it on with devmode.txt and WiFi configured on the card"
 	echo "  - after a reboot it takes ~2 minutes to reassociate; poll ssh, not ping"
 	exit 1
 }

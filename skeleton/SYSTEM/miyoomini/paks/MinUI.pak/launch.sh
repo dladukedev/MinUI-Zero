@@ -243,34 +243,6 @@ if devmode && [ -f "$SDCARD_PATH/wifi.txt" ]; then
 	} >> "$SSH_LOG" 2>&1 &
 fi
 
-# Tools folded into Settings (Dan, 2026-09-16): Clock, Focus Mode and WiFi are rows of
-# Settings.pak now. Drop the old paks from cards that had them. Clock and Focus Mode are ours by
-# name; the WiFi copy is marker-guarded because FAT32 folds case, so "WiFi.pak" is also the
-# community Wifi.pak, which we must never delete.
-# Existence-guarded (builtin tests): on a card already cleaned these were four forks every boot.
-for _p in "Clock.pak" "Focus Mode.pak" "WiFi Toggle.pak"; do
-	_any "$SDCARD_PATH/Tools/miyoomini/$_p" && rm -rf "$SDCARD_PATH/Tools/miyoomini/$_p" 2>/dev/null
-done
-[ -f "$SDCARD_PATH/Tools/miyoomini/WiFi.pak/launch.sh" ] &&
-	grep -q 'styled like Deep Sleep.pak' "$SDCARD_PATH/Tools/miyoomini/WiFi.pak/launch.sh" 2>/dev/null && rm -rf "$SDCARD_PATH/Tools/miyoomini/WiFi.pak" 2>/dev/null
-
-# SSH visibility, DEV CARDS ONLY (Dan, 2026-09-08: "We should do that and enable with devmode").
-# The pak ships stashed in .system and this block owns the Tools copy, gated on devmode.txt so a user card never gets
-# a way to start a daemon. This is the on-demand twin of the boot block earlier in this file, and
-# it follows Onion's shape (SSH as a toggle you press, wifi-gated) rather than inventing one — see
-# the pak's own header. A dev card that has never had devmode.txt simply never sees it.
-SSH_PAK_SRC="$SYSTEM_PATH/paks/tools-stash/SSH.pak"
-SSH_PAK_DST="$SDCARD_PATH/Tools/miyoomini/SSH.pak"
-if devmode; then
-	[ -d "$SSH_PAK_DST" ] || cp -r "$SSH_PAK_SRC" "$SSH_PAK_DST" 2>/dev/null
-elif [ -f "$SSH_PAK_DST/launch.sh" ] && grep -q 'DEV CARDS ONLY' "$SSH_PAK_DST/launch.sh" 2>/dev/null; then
-	# Remove only OUR copy. "SSH.pak" is exactly the name of the community pak that used to give
-	# this device its ssh (review, 2026-09-08): an unconditional rm here would silently delete a
-	# user's own tool on their first boot without devmode.txt. The marker string is ours alone.
-	rm -rf "$SSH_PAK_DST" 2>/dev/null
-fi
-
-
 export CPU_SPEED_MENU=600000
 export CPU_SPEED_GAME=1200000
 export CPU_SPEED_PERF=1200000

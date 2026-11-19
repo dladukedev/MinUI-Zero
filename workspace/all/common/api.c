@@ -545,7 +545,7 @@ void GFX_sync(void) {
 FALLBACK_IMPLEMENTATION SDL_Surface* PLAT_captureRendererToSurface(void) { return NULL; } // no live renderer to read on this platform
 
 // DEVMODE SCREENSHOT (dev tool only; never runs on a user card). Two triggers, both gated on
-// devmode: the MENU+SELECT chord (passed in as `hotkey`) and an SSH-friendly trigger file
+// devmode: the L2+R2+SELECT chord and an SSH-friendly trigger file
 // (`touch /tmp/take_screenshot`), so a dev can grab a frame remotely without touching the pad.
 // Reads the live SDL renderer (PLAT_captureRendererToSurface) and writes a PNG to Screenshots/.
 // flagExists is read once and cached, so a user card pays a single check and then nothing.
@@ -554,10 +554,7 @@ void GFX_maybeScreenshot(void) {
 	// dialog that only flips when dirty, like say.elf / confirm.elf / Optimize CPU, is still reachable
 	// while it idles on GFX_sync):
 	//   1. L2+R2 held + SELECT tapped: the offline physical trigger. Works with WiFi OFF, so the shot
-	//      carries no network icon. L2+R2+SELECT is unbound everywhere and avoids MENU, whose hold
-	//      raises the dimmer bar and mutates the very frame you are capturing. (MENU+SELECT was the
-	//      first try and was wrong for exactly that reason; a per-binary chord also could not reach
-	//      the Tools.) Dan, on-device 2026-09-08.
+	//      carries no network icon. The chord avoids MENU so it can run while menu controls are active.
 	//   2. touch /tmp/take_screenshot: the remote/SSH trigger, for scripted capture.
 	static int dev = -1;
 	if (dev<0) dev = flagExists(DEVMODE_PATH);
@@ -926,6 +923,40 @@ SDL_Rect GFX_blitArtwork(SDL_Surface* artwork, SDL_Surface* screen, int bottom) 
 	return dest;
 }
 
+void GFX_blitListIcon(enum ListIcon icon, SDL_Color color, SDL_Surface* screen, int x, int y) {
+	// Monochrome masks so the icons work with every scale and selected-row color.
+	static const char masks[][LIST_ICON_SIZE][LIST_ICON_SIZE + 1] = {
+		[LIST_ICON_CHECK] = {
+			"............", "............", "..........#.", ".........##.",
+			"........##..", ".#.....##...", ".##...##....", "..##.##.....",
+			"...###......", "....#.......", "............", "............",
+		},
+		[LIST_ICON_DISC] = {
+			"....####....", "..##....##..", ".#........#.", ".#........#.",
+			"#....##....#", "#...#..#...#", "#...#..#...#", "#....##....#",
+			".#........#.", ".#........#.", "..##....##..", "....####....",
+		},
+		[LIST_ICON_MOVIE] = {
+			"............", "............", "............", ".######....#",
+			"########..##", "########.###", "############", "############",
+			"########.###", "########..##", ".######....#", "............",
+		},
+		[LIST_ICON_GAME] = {
+			"............", "............", "..########..", ".##########.",
+			".##.####.##.", "#.....######", "###.######.#", "############",
+			"####....####", ".##......##.", "............", "............",
+		},
+	};
+	uint32_t pixel = SDL_MapRGB(screen->format, color.r, color.g, color.b);
+	for (int row = 0; row < LIST_ICON_SIZE; row++) {
+		for (int col = 0; col < LIST_ICON_SIZE; col++) {
+			if (masks[icon][row][col] == '#')
+				SDL_FillRect(screen, &(SDL_Rect){x + SCALE1(col), y + SCALE1(row),
+					SCALE1(col + 1) - SCALE1(col), SCALE1(row + 1) - SCALE1(row)}, pixel);
+		}
+	}
+}
+
 void GFX_blitAsset(int asset, SDL_Rect* src_rect, SDL_Surface* dst, SDL_Rect* dst_rect) {
 	SDL_Rect* rect = &asset_rects[asset];
 	SDL_Rect adj_rect = {
@@ -1270,6 +1301,11 @@ int GFX_blitHardwareGroup(SDL_Surface* dst, int show_setting) {
 	return ow;
 }
 void GFX_blitHardwareHints(SDL_Surface* dst, int show_setting) {
+	if (BTN_MOD_BRIGHTNESS == BTN_NONE) {
+		GFX_blitButtonGroup((char*[]){BTN_MOD_VOLUME == BTN_SELECT ? "SELECT" : BRIGHTNESS_BUTTON_LABEL,
+			"VOLUME", NULL}, 0, dst, 0);
+		return;
+	}
 	if (BTN_MOD_VOLUME==BTN_SELECT && BTN_MOD_BRIGHTNESS==BTN_START) {
 		if (show_setting==1) GFX_blitButtonGroup((char*[]){ "SELECT","VOLUME",  NULL }, 0, dst, 0);
 		else GFX_blitButtonGroup((char*[]){ "START","BRIGHTNESS",  NULL }, 0, dst, 0);
@@ -2768,6 +2804,11 @@ void PWR_warn(int enable) {
 	PLAT_enableOverlay(pwr.should_warn && pwr.charge<=PWR_LOW_CHARGE);
 }
 
+FALLBACK_IMPLEMENTATION void PLAT_setBrightness(int value, int temporary) {
+	(void)temporary;
+	SetBrightness(value);
+}
+
 int PWR_ignoreSettingInput(int btn, int show_setting) {
 	return show_setting && (btn==BTN_MOD_PLUS || btn==BTN_MOD_MINUS);
 }
@@ -2881,7 +2922,7 @@ void PWR_update(int* _dirty, int* _show_setting, PWR_callback_t before_sleep, PW
 	
 	// TODO: only delay hiding setting changes if that setting didn't require a modifier button be held, otherwise release as soon as modifier is released
 	
-	int delay_settings = BTN_MOD_BRIGHTNESS==BTN_MENU; // when both volume and brighness require a modifier hide settings as soon as it is released
+	int delay_settings = BTN_MOD_BRIGHTNESS==BTN_MENU || (!BTN_MOD_VOLUME && !BTN_MOD_BRIGHTNESS);
 	#define SETTING_DELAY 500
 	if (show_setting && (now-setting_shown_at>=SETTING_DELAY || !delay_settings) && !PAD_isPressed(BTN_MOD_VOLUME) && !PAD_isPressed(BTN_MOD_BRIGHTNESS)) {
 		show_setting = 0;
@@ -2898,7 +2939,7 @@ void PWR_update(int* _dirty, int* _show_setting, PWR_callback_t before_sleep, PW
 			(PAD_isPressed(BTN_MOD_VOLUME) || PAD_isPressed(BTN_MOD_BRIGHTNESS)) && 
 			(!delay_settings || now-mod_unpressed_at>=MOD_DELAY)
 		) || 
-		((!BTN_MOD_VOLUME || !BTN_MOD_BRIGHTNESS) && (PAD_justRepeated(BTN_MOD_PLUS) || PAD_justRepeated(BTN_MOD_MINUS)))
+		(!BTN_MOD_VOLUME && (PAD_justRepeated(BTN_MOD_PLUS) || PAD_justRepeated(BTN_MOD_MINUS)))
 	) {
 		setting_shown_at = now;
 		if (PAD_isPressed(BTN_MOD_BRIGHTNESS)) {
@@ -3132,24 +3173,44 @@ int PLAT_setDateTime(int y, int m, int d, int h, int i, int s) {
 	return 0; // why does this return an int?
 }
 
-int GFX_editLists(SDL_Surface* screen, const char* path, int menu_exits,
+int GFX_editLists(SDL_Surface* screen, const char* path, const char* alternate_artwork, int menu_exits,
 	PWR_callback_t before_sleep, PWR_callback_t after_sleep, int (*exit_requested)(void)) {
 	ListName names[LIST_LIMIT];
 	int count = Lists_names(names);
 	int included[LIST_LIMIT];
 	for (int i = 0; i < count; i++) included[i] = Lists_has(names[i], path);
 
+	int album = isMusicAlbumPath(path);
+	SDL_Surface* artwork = GFX_loadArtwork(path, album);
+	if (!artwork && alternate_artwork) artwork = GFX_loadArtwork(alternate_artwork, 0);
+	if (!artwork) {
+		char folder[MAX_PATH], moved[MAX_PATH];
+		const char* track = resolveLegacyMusicTrack(path, moved);
+		if (track) {
+			snprintf(folder, sizeof(folder), "%.*s", (int)(strrchr(track, '/') - track), track);
+			artwork = GFX_loadArtwork(folder, 1);
+		}
+	}
+	char title[256];
+	if (album) snprintf(title, sizeof(title), "%s", strrchr(path, '/') + 1);
+	else getDisplayName(path, title);
+
+	int menu_hints = !flagExists(NO_HINTS_PATH);
 	int selected = 0, start = 0, changed = 0, dirty = 1, setting = 0, error = 0;
+	int padding = SCALE1(PADDING);
 	int row = SCALE1(PILL_SIZE);
-	int offset = SCALE1(PADDING) + row;
-	int visible = MAX(1, (screen->h - 2 * offset) / row);
+	int offset = padding + row;
+	int icon_width = SCALE1(LIST_ICON_SIZE + BUTTON_MARGIN);
 	while (1) {
 		GFX_startFrame();
 		PAD_poll();
-		if (exit_requested && exit_requested()) return changed;
+		if (exit_requested && exit_requested()) break;
 		int menu = PAD_tappedMenu(SDL_GetTicks());
-		if (menu && menu_exits) return -1;
-		if (PAD_justPressed(BTN_B) || menu) return changed;
+		if (menu && menu_exits) {
+			changed = -1;
+			break;
+		}
+		if (PAD_justPressed(BTN_B) || menu) break;
 		if (PAD_justRepeated(BTN_UP)) {
 			selected = (selected + count - 1) % count;
 			dirty = 1;
@@ -3168,26 +3229,41 @@ int GFX_editLists(SDL_Surface* screen, const char* path, int menu_exits,
 		}
 		PWR_update(&dirty, &setting, before_sleep, after_sleep);
 		if (dirty) {
+			int bottom = screen->h - padding - (menu_hints || setting ? row : 0);
+			int visible = MAX(1, (bottom - offset) / row);
 			if (selected < start) start = selected;
 			if (selected >= start + visible) start = selected - visible + 1;
 			GFX_clear(screen);
-			GFX_blitHardwareGroup(screen, setting);
-			GFX_blitText(font.small, error ? "Could not save list" : "Lists", 0, COLOR_WHITE,
-				screen, &(SDL_Rect){0, SCALE1(PADDING), screen->w, row});
+			SDL_Rect art = GFX_blitArtwork(artwork, screen, bottom);
+			int hardware_width = GFX_blitHardwareGroup(screen, setting);
+			int title_width = screen->w - 2 * padding - hardware_width;
+			char header[sizeof(title)];
+			int width = GFX_truncateText(font.small, error ? "Could not save list" : title, header, title_width, 0);
+			int text_offset = (row - TTF_FontHeight(font.small)) / 2;
+			GFX_blitText(font.small, header, 0, COLOR_WHITE,
+				screen, &(SDL_Rect){padding, padding + text_offset, width, row});
 			for (int i = start; i < count && i < start + visible; i++) {
-				char label[LIST_NAME_SIZE + 5], text[MAX_PATH];
-				snprintf(label, sizeof(label), "%s%s", included[i] ? "✓ " : "", names[i]);
+				char text[LIST_NAME_SIZE];
 				int y = offset + (i - start) * row;
-				int width = GFX_truncateText(font.small, label, text, screen->w - SCALE1(PADDING * 2), SCALE1(PADDING * 2));
+				int right = art.w && y + row > art.y ? art.x - padding : screen->w - padding;
+				int text_width = GFX_truncateText(font.small, names[i], text,
+					right - 3 * padding - icon_width, 0);
 				if (i == selected)
-					GFX_blitPill(ASSET_WHITE_PILL, screen, &(SDL_Rect){SCALE1(PADDING), y, width, row});
-				GFX_blitText(font.small, text, 0, i == selected ? COLOR_BLACK : COLOR_WHITE, screen,
-					&(SDL_Rect){SCALE1(PADDING), y + (row - TTF_FontHeight(font.small)) / 2, width, row});
+					GFX_blitPill(ASSET_WHITE_PILL, screen,
+						&(SDL_Rect){padding, y, text_width + icon_width + 2 * padding, row});
+				SDL_Color color = i == selected ? COLOR_BLACK : COLOR_WHITE;
+				if (included[i])
+					GFX_blitListIcon(LIST_ICON_CHECK, color, screen, 2 * padding, y + (row - SCALE1(LIST_ICON_SIZE)) / 2);
+				GFX_blitText(font.small, text, 0, color, screen,
+					&(SDL_Rect){2 * padding + icon_width, y + text_offset, text_width, row});
 			}
-			GFX_blitButtonGroup((char*[]){"B", "BACK", "A", "TOGGLE", NULL}, 0, screen, 1);
+			if (setting && !GetHDMI()) GFX_blitHardwareHints(screen, setting);
+			if (menu_hints) GFX_blitButtonGroup((char*[]){"B", "BACK", "A", "TOGGLE", NULL}, 0, screen, 1);
 			GFX_flip(screen);
 			dirty = 0;
 		}
 		else GFX_sync();
 	}
+	SDL_FreeSurface(artwork);
+	return changed;
 }

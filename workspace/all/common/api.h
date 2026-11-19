@@ -202,6 +202,9 @@ void GFX_freeAAScaler(void);
 void GFX_blitAsset(int asset, SDL_Rect* src_rect, SDL_Surface* dst, SDL_Rect* dst_rect);
 SDL_Surface* GFX_loadArtwork(const char* path, int album);
 SDL_Rect GFX_blitArtwork(SDL_Surface* artwork, SDL_Surface* screen, int bottom);
+#define LIST_ICON_SIZE 12
+enum ListIcon { LIST_ICON_NONE, LIST_ICON_CHECK, LIST_ICON_DISC, LIST_ICON_MOVIE, LIST_ICON_GAME };
+void GFX_blitListIcon(enum ListIcon icon, SDL_Color color, SDL_Surface* screen, int x, int y);
 void GFX_blitPill(int asset, SDL_Surface* dst, SDL_Rect* dst_rect);
 void GFX_blitRect(int asset, SDL_Surface* dst, SDL_Rect* dst_rect);
 void GFX_blitBattery(SDL_Surface* dst, SDL_Rect* dst_rect);
@@ -334,7 +337,7 @@ void VIB_setStrength(int strength);
 #define BRIGHTNESS_BUTTON_LABEL "+ -" // ew
 
 typedef void (*PWR_callback_t)(void);
-int GFX_editLists(SDL_Surface* screen, const char* path, int menu_exits,
+int GFX_editLists(SDL_Surface* screen, const char* path, const char* alternate_artwork, int menu_exits,
 	PWR_callback_t before_sleep, PWR_callback_t after_sleep, int (*exit_requested)(void));
 void PWR_init(void);
 void PWR_quit(void);
@@ -420,6 +423,7 @@ void PLAT_enableOverlay(int enable);
 #define PWR_LOW_CHARGE 10
 void PLAT_getBatteryStatus(int* is_charging, int* charge); // 0,1 and 0,10,20,40,60,80,100
 void PLAT_enableBacklight(int enable);
+void PLAT_setBrightness(int value, int temporary);
 int PLAT_supportsDeepSleep(void); // 1 if this platform can suspend-to-RAM (weak fallback: 0)
 int PLAT_presentWaitsForVsync(void); // 1 if a game present blocks until scanout, so video clocks the loop (weak fallback: 0)
 int PLAT_deepSleep(void); // write "mem" to /sys/power/state; returns 0 on a full suspend/resume

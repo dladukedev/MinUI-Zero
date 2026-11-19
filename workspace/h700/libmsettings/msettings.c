@@ -142,7 +142,7 @@ static int have_bright = 0; // cur_bright is set (a night step is negative, so n
 // alpha does: below 255 the DE blends the picture over its black background, with no CPU cost. Levels -1..-4
 // hold the backlight at level 0 and lower the alpha. platform.c owns the layer and re-commits its whole config
 // every frame, so it carries this value in that commit (GetNightAlpha); a separate ioctl would be undone by the
-// next frame. A night step is saved in its own file, so brightness2 (1..10) and older builds are untouched.
+// next frame. A night step is saved in its own file, separate from brightness2.
 #define NIGHT_FILE SDCARD_PATH "/.userdata/h700/night"
 static const int night_alpha[4] = { 190, 160, 133, 107 }; // -1..-4: the Miyoo ladder (luma 36/30/25/20, about 75/62/52/42% of normal) as alpha. Seven steps down to 35 were too dark at the bottom (Dan, H, 2026-11-02)
 static int cur_alpha = 255;
@@ -167,15 +167,15 @@ static int bright_read(const char* path) { // -1 = no saved value
 	int ui = -1;
 	if (fscanf(f, "%d", &ui) != 1) ui = -1;
 	fclose(f);
-	if (ui < 1 || ui > 10) return -1; // 0 is never saved (SetBrightness), so never restored either
+	if (ui < 0 || ui > 10) return -1;
 	return ui;
 }
 static int bright_restore(void) { // -1 = no saved value
 	int ui = bright_read(BRIGHT_FILE);
 	if (ui >= 0) return ui;
 	int old = bright_read(BRIGHT_FILE_V1);
-	if (old < 0) return -1;
-	ui = bright_nearest(old * 255 / 10, 1); // the old raw; never level 0, which is never restored
+	if (old <= 0) return -1;
+	ui = bright_nearest(old * 255 / 10, 1); // map the old positive level to the current curve
 	bright_persist(ui);
 	return ui;
 }
@@ -210,7 +210,7 @@ int GetBrightness(void) { // -4..10 UI (below 0 = night steps)
 	// This process's own level first, once it has one (the saved level from InitSettings, or the last
 	// SetBrightness). muOS starts device/start.sh in the BACKGROUND (startup.sh:124), so its boot bright.sh
 	// write can land after InitSettings; a live read would then adopt muOS's level, and the next sleep/wake
-	// or MENU+volume step would save it over the user's. No level yet = read the panel itself, as before.
+	// could save it over the user's. No level yet = read the panel itself, as before.
 	if (have_bright) return cur_bright;
 	int raw = -1;
 	dispdbg_cmd("getbl", NULL);
@@ -242,20 +242,24 @@ void SetRawVolume(int value) { // 0-100 (SetVolume passes UI*5); MUTE_VOLUME_RAW
 	(void)snd_mixer_selem_set_playback_volume_all(vol_elem, raw);
 }
 
-void SetBrightness(int value) { // -4..10 UI (below 0 = night steps)
+static int apply_brightness(int value) {
 	if (value < -4) value = -4; // = BRIGHTNESS_MIN (platform.h)
 	if (value > 10) value = 10;
 	SetRawBrightness(bright_raw[value < 0 ? 0 : value]);
 	cur_alpha = value < 0 ? night_alpha[-value - 1] : 255; // platform.c commits it with the next frame
-	// Persist only on a real change (a held MENU+volume ramp calls this repeatedly). Backlight-off paths
-	// use SetRawBrightness and never reach here, so a sleep never saves a dark level. Level 0 is never
-	// saved either: it is also the charging screen's dim (minui.c ChargingScreen), restored only on a clean
-	// exit, so a hard power cut there would bring it back on every boot. A user who picks 0 keeps it until
-	// the next boot, which restores their last level above 0.
+	return value;
+}
+
+void SetTemporaryBrightness(int value) {
+	apply_brightness(value);
+}
+
+void SetBrightness(int value) {
+	value = apply_brightness(value);
 	if (!have_bright || value != cur_bright) {
 		cur_bright = value; have_bright = 1;
 		if (value < 0) { FILE* f = fopen(NIGHT_FILE, "w"); if (f) { fprintf(f, "%d\n", -value); fclose(f); } }
-		else { unlink(NIGHT_FILE); if (value) bright_persist(value); }
+		else { bright_persist(value); unlink(NIGHT_FILE); }
 	}
 }
 void SetVolume(int value) { // 0-20 UI

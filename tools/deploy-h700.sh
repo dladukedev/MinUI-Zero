@@ -12,11 +12,10 @@ REPO=$(cd "$(dirname "$0")/.." && pwd)
 STAGE="$REPO/build/h700-payload"
 BIN="$STAGE/.system/h700/bin"; LIB="$STAGE/.system/h700/lib"
 [ -f "$REPO/workspace/all/minui/build/h700/minui.elf" ] || { echo "ERROR: run 'make h700-build' first"; exit 1; }
-rm -rf "$STAGE"; mkdir -p "$BIN" "$LIB" "$STAGE/Tools/h700"
+rm -rf "$STAGE"; mkdir -p "$BIN" "$LIB"
 for _h in minui minarch confirm say settings clock status; do
 	cp "$REPO/workspace/all/$_h/build/h700/$_h.elf" "$BIN/" || { echo "ERROR: $_h.elf missing for h700"; exit 1; }
 done
-cp "$REPO/workspace/h700/tools/build/nightlayer" "$BIN/" || { echo "ERROR: nightlayer missing for h700"; exit 1; }
 cp "$REPO/workspace/h700/tools/build/bootclock" "$BIN/" || { echo "ERROR: bootclock missing for h700"; exit 1; }
 cp "$REPO/workspace/h700/libmsettings/libmsettings.so" "$LIB/" 2>/dev/null || true
 for _l in "$REPO"/skeleton/SYSTEM/h700/lib/*; do [ -f "$_l" ] && cp "$_l" "$LIB/"; done
@@ -30,20 +29,6 @@ cp "$REPO/tools/h700-strip/minui-frontend.sh" "$BIN/minui-frontend.sh"
 # .system/res: the shared root (zero-log.sh, the sprite sheets, the font), as the image ships it
 mkdir -p "$STAGE/.system/res" && cp "$REPO"/skeleton/SYSTEM/res/* "$STAGE/.system/res/"
 [ -f "$REPO/skeleton/SYSTEM/h700/system.cfg" ] && cp "$REPO/skeleton/SYSTEM/h700/system.cfg" "$STAGE/.system/h700/system.cfg"
-cp -R "$REPO"/skeleton/EXTRAS/Tools/h700/* "$STAGE/Tools/h700/"
-[ -f "$REPO/workspace/all/minput/build/h700/minput.elf" ] && cp "$REPO/workspace/all/minput/build/h700/minput.elf" "$STAGE/Tools/h700/Input.pak/" 2>/dev/null || true
-DC="$REPO/workspace/tg5040/other/DinguxCommander-sdl2"
-if [ -d "$STAGE/Tools/h700/Files.pak" ] && [ -f "$DC/DinguxCommander-h700" ]; then
-	cp "$DC/DinguxCommander-h700" "$STAGE/Tools/h700/Files.pak/DinguxCommander"; cp -R "$DC/res" "$STAGE/Tools/h700/Files.pak/" 2>/dev/null || true
-fi
-# File Transfer: tg5040's aarch64 busybox ftpd + dufs (same binaries the image ships; see build-h700-stripped.sh)
-FT="$STAGE/Tools/h700/File Transfer.pak"
-if [ -d "$FT" ]; then
-	sh "$REPO/tools/h700-check-ft-bins.sh" "$REPO" || exit 1 # the pins, not just presence (Codex review 2026-10-09)
-	for _f in busybox dufs; do
-		cp "$REPO/workspace/tg5040/other/$_f/$_f" "$FT/" || { echo "ERROR: workspace/tg5040/other/$_f/$_f missing; run 'make tg5040-frontend' (its early target builds it)"; exit 1; }
-	done
-fi
 # version stamp: same shape the image writes, from the git tree
 V="MinUI Zero (dev-$(date +%Y%m%d))"; H=$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown)
 printf '%s\n%s\n' "$V" "$H" > "$STAGE/.system/version.txt"
