@@ -1177,6 +1177,12 @@ static void h700_rot_copy(const uint16_t* src, int spitch, int W, int H, int cx,
 	}
 }
 
+static int full_frame_present;
+
+void PLAT_setFullFramePresent(void) {
+	full_frame_present = 1;
+}
+
 void PLAT_flip(SDL_Surface* IGNORED, int ignored) {
 	int fullframe = vid.blit != NULL; // renderer path = the game redraws its whole rect every frame
 	// MENU CLOSED (UI frame -> game frame). Every page currently holds full-surface menu chrome,
@@ -1299,7 +1305,8 @@ void PLAT_flip(SDL_Surface* IGNORED, int ignored) {
 		// half-states (seen in fb captures as composite frames). Games are exempt: they blit the
 		// full game rect every frame (borders were scrubbed on both pages at resize), and this
 		// 1.2MB copy per frame was part of the work that locked the loop at half rate.
-		if (!fullframe)
+		// PICO-8 rebuilds the entire screen, including the bars, before each flip.
+		if (!fullframe && !full_frame_present)
 			memcpy(vid.fbmmap + (size_t)vid.page * vid.page_bytes,
 			       vid.fbmmap + (size_t)shown * vid.page_bytes, vid.page_bytes);
 	}

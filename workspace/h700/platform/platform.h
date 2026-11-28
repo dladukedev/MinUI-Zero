@@ -181,6 +181,7 @@ extern int h700_scale_num, h700_scale_den; extern const char* h700_scale_name;
 #define HDMI_SIZE		(HDMI_PITCH * HDMI_HEIGHT)
 
 #define H700_PANEL_HZ	59.9777	// measured 2026-08-04, 3x600-pan probe runs
+void PLAT_setFullFramePresent(void);
 
 ///////////////////////////////
 

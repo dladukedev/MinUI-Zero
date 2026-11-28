@@ -1,7 +1,5 @@
-MinUI Zero is a performance-focused fork of MinUI for the TrimUI Brick,
-Brick Pro and Smart Pro. It runs cool, sleeps deep, and lasts longer: the
-same simple MinUI, tuned underneath, with every change measured on real
-hardware.
+MinUI Zero is a performance-focused fork of MinUI for TrimUI, Miyoo and
+Anbernic handhelds. Performance and battery tuning focus on the TrimUI Brick.
 
 Source and releases: https://github.com/Zero-Labs-CFW/MinUI-Zero (built on
 MinUI by Shaun Inman: https://github.com/shauninman/MinUI)
@@ -15,8 +13,8 @@ What's different
   Brick only; unverified on Brick Pro, so it stays off there.
 - Zero idle waste: no polling daemons, radios and LEDs off, audio closed in
   sleep, and USB is charge-only.
-- Deep sleep: on by default. Suspends to RAM and wakes instantly, with an
-  opt-out tool included.
+- Deep sleep on supported TrimUI and Anbernic models. Use Settings to
+  turn it off.
 - Stock bugs fixed: NES ran hot with crackling audio, quit menus hung, and
   LEDs re-lit themselves. All fixed.
 - Plays better: stutter-free panel-locked pacing, a frame less input lag,
@@ -35,15 +33,15 @@ The machine answers that question better than a menu can.
 ----------------------------------------------------------------------------
 Installing
 
-Only the TrimUI Brick, TrimUI Brick Pro and TrimUI Smart Pro are supported.
-One card works on all three: they share this build, so you can move it
-freely between them.
+Use the release ZIP for your device family. For TrimUI and Miyoo, use a
+reputable SD card formatted as FAT32 (MBR). Extract the outer release ZIP and
+copy its contents to the card root, including the hidden files, the "trimui"
+or "miyoo" boot folders, and the still-zipped "MinUI.zip". Add your games and
+BIOS files, insert the card, and power on to install.
 
-Use a reputable SD card, freshly formatted as FAT32 (MBR). Preload the
-"Bios" and "Roms" folders (see below), then copy everything in this zip to
-the root of the card: the "trimui" folder, "MinUI.zip" (without unzipping),
-"Bios", "Roms", "Saves", and this README. Insert the card and power on;
-MinUI Zero installs automatically.
+See the project README for the Anbernic image, the RG28XX BaseOS frontend
+and PICO-8 setup:
+https://github.com/Zero-Labs-CFW/MinUI-Zero#download-and-install
 
 ----------------------------------------------------------------------------
 Updating
@@ -62,10 +60,9 @@ Mute: FN switch
 ----------------------------------------------------------------------------
 Sleep, quicksave & auto-resume
 
-A short press of POWER sleeps the device. After two minutes asleep it
-suspends to RAM: the device goes fully cold and wakes instantly, right where
-you left off. To disable suspend, press SELECT + START to open Settings
-and set Deep Sleep to Off. The device then powers off on a sleep timer.
+A short press of POWER sleeps the device. On models with Deep Sleep,
+the device suspends to RAM after two minutes asleep. Use SELECT + START
+to open Settings and set Deep Sleep to Off to use the sleep timer instead.
 
 MinUI creates a quicksave when powering off in-game and resumes from it
 automatically on the next boot.

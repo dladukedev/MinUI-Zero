@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
+#include <alsa/asoundlib.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <mpv/client.h>
 #include <mpv/render.h>
 #include <msettings.h>
@@ -7,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #include "defines.h"
 #include "api.h"
@@ -16,6 +19,15 @@ static mpv_handle* player;
 static SDL_atomic_t frame_ready;
 static int slept;
 static int exit_player;
+static int software_audio_pause;
+
+// The RG28XX PCM can stall after hardware pause. Let libmpv drop the
+// PCM buffer on pause and restart it on resume, as it does for non-pausable devices.
+int snd_pcm_hw_params_can_pause(const snd_pcm_hw_params_t* params) {
+	if (software_audio_pause) return 0;
+	int (*can_pause)(const snd_pcm_hw_params_t*) = dlsym(RTLD_NEXT, "snd_pcm_hw_params_can_pause");
+	return can_pause ? can_pause(params) : 0;
+}
 
 static int menuExit(void) {
 	if (PAD_tappedMenu(SDL_GetTicks())) exit_player = 1;
@@ -32,12 +44,12 @@ static const char* basenameOf(const char* path) {
 	return slash ? slash + 1 : path;
 }
 
-static void drawLabel(SDL_Surface* screen, const char* title, int x, int y, int width) {
-	char text[MAX_PATH];
-	GFX_truncateText(font.small, title, text, width, 0);
-	SDL_Surface* label = TTF_RenderUTF8_Blended(font.small, text, COLOR_WHITE);
+static void drawLabel(SDL_Surface* screen, TTF_Font* face, const char* title, int x, int y, int width) {
+	char text[2 * MAX_PATH + sizeof("★  - ")];
+	if (!*title || width <= 0 || GFX_truncateText(face, title, text, width, 0) > width) return;
+	SDL_Surface* label = TTF_RenderUTF8_Blended(face, text, COLOR_WHITE);
 	if (label) {
-		SDL_BlitSurface(label, NULL, screen, &(SDL_Rect){.x = x, .y = y});
+		SDL_BlitSurface(label, NULL, screen, &(SDL_Rect){x, y - label->h / 2});
 		SDL_FreeSurface(label);
 	}
 }
@@ -91,21 +103,28 @@ static void frameAvailable(void* context) {
 	SDL_AtomicSet(context, 1);
 }
 
-static void setPaused(int paused) {
-	mpv_set_property_async(player, 0, "pause", MPV_FORMAT_FLAG, &paused);
+enum { LOAD_MOVIE = 1, PLAYLIST_POS, IDLE_ACTIVE, TIME_POS, DURATION,
+	PAUSE_MEDIA, RESUME_MEDIA, RESUME_POSITION, BUFFERING, SEEKING, AUDIO_OUTPUT, RECOVER_RESUME };
+enum { RESUME_WATCH, RESUME_REOPEN, RESUME_SEEK, RESUME_VERIFY };
+#define RESUME_STALL_MS 1500
+
+static int setPaused(int paused, uint64_t reply) {
+	int result = mpv_set_property_async(player, reply, "pause", MPV_FORMAT_FLAG, &paused);
+	if (result < 0) fprintf(stderr, "Media Player: pause request: %s\n", mpv_error_string(result));
+	return result;
 }
 
-static void seekChapter(int step) {
+static int seekChapter(int step) {
 	int64_t count, chapter;
 	if (mpv_get_property(player, "chapters", MPV_FORMAT_INT64, &count) < 0 || count == 0 ||
-		mpv_get_property(player, "chapter", MPV_FORMAT_INT64, &chapter) < 0) return;
+		mpv_get_property(player, "chapter", MPV_FORMAT_INT64, &chapter) < 0) return 0;
 	chapter += step;
-	if (chapter >= 0 && chapter < count)
-		mpv_set_property_async(player, 0, "chapter", MPV_FORMAT_INT64, &chapter);
+	return chapter >= 0 && chapter < count &&
+		mpv_set_property_async(player, 0, "chapter", MPV_FORMAT_INT64, &chapter) >= 0;
 }
 
 static void beforeSleep(void) {
-	setPaused(1);
+	setPaused(1, 0);
 }
 
 static void afterSleep(void) {
@@ -113,6 +132,8 @@ static void afterSleep(void) {
 }
 
 static int initPlayer(int movie) {
+	const char* device = getenv("DEVICE");
+	software_audio_pause = getenv("ZERO_H700_BASEOS") && device && !strcmp(device, "rg28xx-h");
 	player = mpv_create();
 	if (!player) return -1;
 	// The donor mpv can be built without scripting, in which case this option is absent.
@@ -150,35 +171,71 @@ static void formatTime(char* out, size_t size, int64_t seconds) {
 }
 
 static void drawMusic(SDL_Surface* screen, SDL_Surface* cover, const char* title,
-	const char* artist, const char* album, int64_t elapsed, int64_t duration) {
-	int pad = SCALE1(PADDING);
-	int art_size = MIN(screen->w * 5 / 12, screen->h - 4 * SCALE1(PILL_SIZE));
-	int y = (screen->h - art_size) / 2;
-	int x = art_size + 3 * pad;
-	int width = screen->w - x - pad;
-	int line = TTF_FontHeight(font.small) + pad;
-	if (cover) {
+	const char* artist, const char* album, int64_t elapsed, int64_t duration,
+	int track_index, int track_count, int favorite, int menu_hints, int setting) {
+	int margin = screen->w / 15;
+	int gap = SCALE1(5);
+	int pill = SCALE1(PILL_SIZE);
+	int header_y = screen->h * 3 / 25;
+	int status_width = GFX_blitHardwareGroup(screen, setting);
+	int header_right = screen->w - SCALE1(PADDING) - status_width;
+	drawLabel(screen, font.large, album, margin, header_y, header_right - margin - gap);
+
+	int footer_height = TTF_FontHeight(font.medium);
+	int footer_margin = screen->w / 20;
+	int footer_right = screen->w - footer_margin;
+	int footer_y = MIN(screen->h * 19 / 20, screen->h - footer_height / 2 - gap);
+	if (menu_hints)
+		footer_y = MIN(footer_y, screen->h - SCALE1(PADDING + PILL_SIZE) - gap - footer_height / 2);
+	int time_y = MIN(screen->h * 17 / 20, footer_y - footer_height - gap);
+
+	int header_height = MAX(pill, TTF_FontHeight(font.large));
+	int header_bottom = MAX(header_y + header_height / 2, SCALE1(PADDING) + pill);
+	int art_top = header_bottom + gap;
+	int art_bottom = time_y - footer_height / 2 - gap;
+	int art_size = MIN(screen->h * 3 / 5, screen->w - 2 * margin);
+	art_size = MIN(art_size, art_bottom - art_top);
+	if (cover && art_size > 0) {
 		double scale = MIN((double)art_size / cover->w, (double)art_size / cover->h);
 		int w = MAX(1, (int)(cover->w * scale));
 		int h = MAX(1, (int)(cover->h * scale));
-		SDL_Rect dest = {pad + (art_size - w) / 2, y + (art_size - h) / 2, w, h};
+		int y = MAX(art_top, MIN((screen->h - h) / 2, art_bottom - h));
+		SDL_Rect dest = {(screen->w - w) / 2, y, w, h};
 		SDL_BlitScaled(cover, NULL, screen, &dest);
 	}
-	drawLabel(screen, title, x, y, width);
-	drawLabel(screen, artist, x, y + line, width);
-	drawLabel(screen, album, x, y + 2 * line, width);
+
 	char current[32], total[32], time[68];
 	formatTime(current, sizeof(current), elapsed);
 	formatTime(total, sizeof(total), duration);
 	snprintf(time, sizeof(time), "%s / %s", current, total);
-	drawLabel(screen, time, x, y + art_size - line, width);
-}
+	SDL_Surface* timing = TTF_RenderUTF8_Blended(font.medium, time, COLOR_WHITE);
+	if (timing) {
+		SDL_BlitSurface(timing, NULL, screen, &(SDL_Rect){(screen->w - timing->w) / 2, time_y - timing->h / 2});
+		SDL_FreeSurface(timing);
+	}
 
-enum { PLAYLIST_POS = 1, IDLE_ACTIVE, TIME_POS, DURATION };
+	char count[32];
+	snprintf(count, sizeof(count), "%d / %d", track_index + 1, track_count);
+	SDL_Surface* counter = TTF_RenderUTF8_Blended(font.medium, count, COLOR_WHITE);
+	int track_right = footer_right;
+	if (counter) {
+		int x = footer_right - counter->w;
+		SDL_BlitSurface(counter, NULL, screen, &(SDL_Rect){x, footer_y - counter->h / 2});
+		SDL_FreeSurface(counter);
+		track_right = x - gap;
+	}
+
+	char track[2 * MAX_PATH + sizeof("★  - ")];
+	snprintf(track, sizeof(track), "%s%s%s%s", favorite ? "★ " : "", title,
+		*artist ? " - " : "", artist);
+	drawLabel(screen, font.medium, track, footer_margin, footer_y, track_right - footer_margin);
+}
 
 static void play(SDL_Surface* screen, char** paths, int count, int movie, char* list_path) {
 	int lists_locked = flagExists(LOCK_LISTS_PATH);
 	int menu_hints = !flagExists(NO_HINTS_PATH);
+	int show_clock = !movie && exists(SHOW_CLOCK_PATH);
+	time_t clock_minute = show_clock ? time(NULL) / 60 : 0;
 	SDL_Surface* cover = NULL;
 	mpv_render_context* renderer = NULL;
 	void* pixels = NULL;
@@ -196,8 +253,12 @@ static void play(SDL_Surface* screen, char** paths, int count, int movie, char* 
 		SDL_AtomicSet(&frame_ready, 0);
 		mpv_render_context_set_update_callback(renderer, frameAvailable, &frame_ready);
 	}
+	mpv_request_log_messages(player, "warn");
+	mpv_observe_property(player, BUFFERING, "paused-for-cache", MPV_FORMAT_FLAG);
+	mpv_observe_property(player, SEEKING, "seeking", MPV_FORMAT_FLAG);
+	mpv_observe_property(player, AUDIO_OUTPUT, "current-ao", MPV_FORMAT_STRING);
 	if (movie) {
-		if (mpv_command_async(player, 1, (const char*[]){"loadfile", paths[0], "replace", NULL}) < 0) goto done;
+		if (mpv_command_async(player, LOAD_MOVIE, (const char*[]){"loadfile", paths[0], "replace", NULL}) < 0) goto done;
 	}
 	else {
 		mpv_observe_property(player, PLAYLIST_POS, "playlist-pos", MPV_FORMAT_INT64);
@@ -213,8 +274,8 @@ static void play(SDL_Surface* screen, char** paths, int count, int movie, char* 
 
 	char folder[MAX_PATH] = "", title[MAX_PATH], artist[MAX_PATH] = "", album[MAX_PATH] = "";
 	int64_t elapsed = 0, duration = -1;
-	snprintf(title, sizeof(title), "%s", basenameOf(paths[0]));
 	if (!movie) {
+		snprintf(title, sizeof(title), "%s", basenameOf(paths[0]));
 		size_t length = (size_t)(basenameOf(paths[0]) - paths[0]);
 		if (length > 0 && length <= sizeof(folder)) memcpy(folder, paths[0], length - 1);
 		snprintf(album, sizeof(album), "%s", basenameOf(folder));
@@ -228,38 +289,42 @@ static void play(SDL_Surface* screen, char** paths, int count, int movie, char* 
 	error = NULL;
 	int dirty = 1, setting = 0, paused = 0, finished = 0, track = 0;
 	int loaded = 0;
-	int favorite = Favorites_has(list_path);
+	int buffering = 0, seeking = 0, audio_output = 0, discard_pause_reply = 0, recovering = 0;
+	uint64_t pause_pending = 0;
+	uint32_t resume_at = 0;
+	double resume_position = -1;
+	int favorite = !movie && Favorites_has(list_path);
 	slept = 0;
 	while (!finished) {
 		GFX_startFrame();
 		PAD_poll();
-		if (menuExit() || (!movie && PAD_justPressed(BTN_B))) break;
-		if (PAD_justPressed(movie ? BTN_START : BTN_A)) {
-			paused = !paused;
-			setPaused(paused);
-			dirty = 1;
+		if (menuExit()) break;
+		if (PAD_justPressed(BTN_START) && !pause_pending) {
+			uint64_t reply = paused ? RESUME_MEDIA : PAUSE_MEDIA;
+			if (setPaused(!paused, reply) >= 0) pause_pending = reply;
 		}
 		if (paused && !lists_locked && PAD_justPressed(BTN_Y)) {
 			if (GFX_editLists(screen, list_path, NULL, 1, beforeSleep, afterSleep, NULL) < 0) {
 				exit_player = 1;
 				break;
 			}
-			favorite = Favorites_has(list_path);
+			if (!movie) favorite = Favorites_has(list_path);
 			dirty = 1;
 		}
+		int seek_requested = 0;
 		if (PAD_justRepeated(BTN_LEFT) || PAD_justRepeated(BTN_RIGHT)) {
 			const char* step = PAD_justRepeated(BTN_LEFT) ? "-10" : "10";
-			mpv_command_async(player, 0, (const char*[]){"seek", step, "relative", NULL});
+			seek_requested = mpv_command_async(player, 0, (const char*[]){"seek", step, "relative", NULL}) >= 0;
 		}
 		if (movie) {
-			if (PAD_justPressed(BTN_L1)) seekChapter(-1);
-			else if (PAD_justPressed(BTN_R1)) seekChapter(1);
+			if (PAD_justPressed(BTN_L1)) seek_requested |= seekChapter(-1);
+			else if (PAD_justPressed(BTN_R1)) seek_requested |= seekChapter(1);
 		}
 		else {
 			if (PAD_justPressed(BTN_R1))
-				mpv_command_async(player, 0, (const char*[]){"playlist-next", "weak", NULL});
+				seek_requested |= mpv_command_async(player, 0, (const char*[]){"playlist-next", "weak", NULL}) >= 0;
 			if (PAD_justPressed(BTN_L1))
-				mpv_command_async(player, 0, (const char*[]){"playlist-prev", "weak", NULL});
+				seek_requested |= mpv_command_async(player, 0, (const char*[]){"playlist-prev", "weak", NULL}) >= 0;
 		}
 
 		mpv_event* event;
@@ -284,6 +349,63 @@ static void play(SDL_Surface* screen, char** paths, int count, int movie, char* 
 						dirty = 1;
 					}
 				}
+				else if (event->reply_userdata == BUFFERING || event->reply_userdata == SEEKING) {
+					int* state = event->reply_userdata == BUFFERING ? &buffering : &seeking;
+					*state = prop->format == MPV_FORMAT_FLAG && *(int*)prop->data;
+				}
+				else if (event->reply_userdata == AUDIO_OUTPUT)
+					audio_output = prop->format == MPV_FORMAT_STRING;
+				else if (event->reply_userdata == RESUME_POSITION && resume_at && prop->format == MPV_FORMAT_DOUBLE) {
+					double position = *(double*)prop->data;
+					if (resume_position < 0) resume_position = position;
+					else if ((recovering == RESUME_WATCH || recovering == RESUME_VERIFY) &&
+						position - resume_position >= 0.100) {
+						if (recovering)
+							fprintf(stderr, "Media Player: playback restarted at %.3fs\n", position);
+						mpv_unobserve_property(player, RESUME_POSITION);
+						resume_at = 0;
+						recovering = 0;
+					}
+				}
+			}
+			else if (event->event_id == MPV_EVENT_SET_PROPERTY_REPLY && pause_pending &&
+				event->reply_userdata == pause_pending) {
+				pause_pending = 0;
+				if (discard_pause_reply) {
+					discard_pause_reply = 0;
+					continue;
+				}
+				if (event->error < 0)
+					fprintf(stderr, "Media Player: pause change: %s\n", mpv_error_string(event->error));
+				else {
+					paused = event->reply_userdata == PAUSE_MEDIA;
+					dirty = 1;
+					if (!paused && loaded && !resume_at &&
+						mpv_observe_property(player, RESUME_POSITION, "time-pos", MPV_FORMAT_DOUBLE) >= 0) {
+						resume_at = SDL_GetTicks() | 1;
+						resume_position = -1;
+						recovering = 0;
+					}
+				}
+			}
+			else if (event->event_id == MPV_EVENT_COMMAND_REPLY && event->reply_userdata == RECOVER_RESUME) {
+				if (event->error < 0)
+					fprintf(stderr, "Media Player: resume recovery: %s\n", mpv_error_string(event->error));
+				if (recovering == RESUME_REOPEN && !seek_requested && !pause_pending) {
+					// Refresh the decoder queues after closing the stalled PCM.
+					int result = mpv_set_property_async(player, 0, "time-pos", MPV_FORMAT_DOUBLE, &resume_position);
+					if (result < 0)
+						fprintf(stderr, "Media Player: resume seek: %s\n", mpv_error_string(result));
+					recovering = RESUME_SEEK;
+				}
+			}
+			else if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && recovering == RESUME_SEEK) {
+				recovering = RESUME_VERIFY;
+			}
+			else if (event->event_id == MPV_EVENT_SEEK && !recovering) seek_requested = 1;
+			else if (event->event_id == MPV_EVENT_LOG_MESSAGE) {
+				mpv_event_log_message* msg = event->data;
+				fprintf(stderr, "libmpv [%s]: %s", msg->prefix, msg->text);
 			}
 			else if (event->event_id == MPV_EVENT_FILE_LOADED) {
 				loaded = 1;
@@ -295,6 +417,7 @@ static void play(SDL_Surface* screen, char** paths, int count, int movie, char* 
 				}
 			}
 			else if (event->event_id == MPV_EVENT_END_FILE) {
+				seek_requested = 1;
 				mpv_event_end_file* end = event->data;
 				if (end->reason == MPV_END_FILE_REASON_ERROR) {
 					fprintf(stderr, "Media Player: %s\n", mpv_error_string(end->error));
@@ -305,7 +428,7 @@ static void play(SDL_Surface* screen, char** paths, int count, int movie, char* 
 					finished = 1;
 			}
 			else if (event->event_id == MPV_EVENT_SHUTDOWN ||
-				(event->event_id == MPV_EVENT_COMMAND_REPLY && event->reply_userdata == 1 && event->error < 0)) {
+				(event->event_id == MPV_EVENT_COMMAND_REPLY && event->reply_userdata == LOAD_MOVIE && event->error < 0)) {
 				error = "Could not load media";
 				finished = 1;
 			}
@@ -315,9 +438,38 @@ static void play(SDL_Surface* screen, char** paths, int count, int movie, char* 
 		if (paused) PWR_enableAutosleep();
 		else PWR_disableAutosleep();
 		PWR_update(&dirty, &setting, beforeSleep, afterSleep);
+		if (show_clock) {
+			time_t minute = time(NULL) / 60;
+			if (minute != clock_minute) {
+				clock_minute = minute;
+				dirty = 1;
+			}
+		}
 		if (slept) {
 			paused = 1;
+			// A pause queued by beforeSleep supersedes an outstanding resume.
+			discard_pause_reply = pause_pending != 0;
 			slept = 0;
+		}
+		int check_resume = resume_at && SDL_TICKS_PASSED(SDL_GetTicks(), resume_at + RESUME_STALL_MS);
+		int cancel_resume = paused || pause_pending || seek_requested || (!recovering && (buffering || seeking));
+		if (resume_at && check_resume && !cancel_resume && !recovering && resume_position >= 0) {
+			// Reopen the PCM and let libmpv resynchronize at the current position.
+			const char* action = audio_output ? "reopening audio" : "resyncing playback";
+			const char** command = audio_output ? (const char*[]){"ao-reload", NULL}
+				: (const char*[]){"seek", "0", "relative+exact", NULL};
+			int result = mpv_command_async(player, RECOVER_RESUME, command);
+			fprintf(stderr, "Media Player: resume stalled at %.3fs: %s\n", resume_position,
+				result < 0 ? mpv_error_string(result) : action);
+			if (result >= 0) recovering = audio_output ? RESUME_REOPEN : RESUME_SEEK;
+			if (recovering) resume_at = SDL_GetTicks() | 1;
+		}
+		else if (resume_at && (check_resume || cancel_resume)) {
+			if (recovering && check_resume && !cancel_resume)
+				fprintf(stderr, "Media Player: playback still stalled after recovery\n");
+			mpv_unobserve_property(player, RESUME_POSITION);
+			resume_at = 0;
+			recovering = 0;
 		}
 		if (renderer && SDL_AtomicCAS(&frame_ready, 1, 0) &&
 			(mpv_render_context_update(renderer) & MPV_RENDER_UPDATE_FRAME)) {
@@ -334,24 +486,18 @@ static void play(SDL_Surface* screen, char** paths, int count, int movie, char* 
 			}
 			else {
 				GFX_clear(screen);
-				char label[MAX_PATH];
-				snprintf(label, sizeof(label), "%s%.*s", favorite ? "★ " : "", MAX_PATH - 5, title);
-				if (movie) {
-					int x = SCALE1(PADDING * 2);
-					drawLabel(screen, label, x, SCALE1(PADDING + PILL_SIZE), screen->w - 2 * x);
-					GFX_blitMessage(font.large, "Paused", screen, NULL);
-				}
-				else drawMusic(screen, cover, label, artist, album, elapsed, duration);
+				if (movie) GFX_blitMessage(font.large, "Pause", screen, NULL);
+				else drawMusic(screen, cover, title, artist, album, elapsed, duration,
+					track, count, favorite, menu_hints, setting);
 				if (menu_hints) {
-					GFX_blitButtonGroup((char*[]){movie ? "M" : "B", movie ? "EXIT" : "BACK",
-						movie ? "START" : "A", paused ? "PLAY" : "PAUSE", NULL}, 0, screen, 1);
+					GFX_blitButtonGroup((char*[]){"M", "EXIT", "START", paused ? "PLAY" : "PAUSE", NULL},
+						0, screen, 1);
 					if (paused && !lists_locked)
 						GFX_blitButtonGroup((char*[]){"Y", "LISTS", NULL}, 0, screen, 0);
 				}
 			}
-			if (setting) GFX_blitHardwareGroup(screen, setting);
+			if (movie && setting) GFX_blitHardwareGroup(screen, setting);
 			GFX_flip(screen);
-			if (renderer) mpv_render_context_report_swap(renderer);
 			dirty = 0;
 		}
 		else GFX_sync();

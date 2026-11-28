@@ -135,8 +135,9 @@ from this tree for the media-specific filtering and launch behavior.
   and turn **Focus** on to show that list on the main menu.
 - Put music in `Roms/Music (MEDIA)/Album Name/` and open **Music** alongside the game systems. Select an album
   to play its MP3, FLAC, or M4A (AAC or Apple Lossless) tracks in numbered filename order.
-  Now Playing shows cover art, track tags, and elapsed and total time. **A** pauses or resumes, **L1/R1** change tracks,
-  **Y** edits the album's lists while paused, and **B** returns to MinUI.
+  Now Playing shows cover art, track tags, elapsed and total time, track position in the album,
+  and the same battery and optional clock as the MinUI menu.
+  **Start** pauses or resumes, **L1/R1** change tracks, **Y** edits the album's lists while paused, and a tap of **M** returns to MinUI.
 - If you used the old card-root `Music/` folder, move its album folders into
   `Roms/Music (MEDIA)/`. Existing list entries for individual tracks still open if the
   tracks keep their album and file names.
@@ -154,11 +155,5 @@ corner of the lists, including Favorites and Focus for games, movies, and albums
 
 ### RG28XX BaseOS development install
 
-Run `sh tools/install-rg28xx-baseos.sh /path/to/BASEOS` from the source checkout with its
-development ZIP staged in `.notes/2026-11-17-baseos-zip/`. The script copies the owner's
-`pico8_64` and `pico8.dat` from the local Raspberry Pi distribution. A second argument
-can specify that directory. Put `.p8` or `.p8.png` carts in `Roms/Pico-8 (P8)/`.
-
-Tap **M** to exit a game on the RG28XX. On libretro games, hold **M** for half a second and
-release it to open the in-game menu. Native PICO-8 keeps its own settings and saves under
-`Saves/P8/native/`.
+See the [RG28XX BaseOS setup](README.md#anbernic-rg28xx-with-baseos) and
+[native PICO-8 instructions](README.md#native-pico-8-on-rg28xx-with-baseos).

@@ -33,6 +33,7 @@ SDL_Window* SDL_CreateWindow(const char* title, int x, int y, int w, int h, Uint
 	if (!screen) {
 		InitSettings();
 		screen = GFX_init(MODE_MAIN);
+		PLAT_setFullFramePresent();
 		PAD_init();
 		atexit(shutdownBridge);
 	}

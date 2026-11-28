@@ -12,4 +12,4 @@ export LD_PRELOAD="$bridge/pico8-bridge.so"
 exec "$bios/zero-loader.exe" \
     --library-path "$bridge:$runtime:$SYSTEM_PATH/lib:/usr/lib/aarch64-linux-gnu:/usr/lib" \
     "$bios/pico8_64" -home "$home/" -root_path "$ROMS_PATH/Pico-8 (P8)/" \
-    -windowed 1 -width 384 -height 384 -run "$1"
+    -windowed 1 -width 384 -height 384 -software_blit 1 -run "$1"
