@@ -1,154 +1,99 @@
 # MinUI Zero
 
-**Same simple MinUI. Tuned end to end.**
-
-MinUI Zero keeps what makes [MinUI](https://github.com/shauninman/MinUI) great (fast, simple, distraction-free gaming) while tuning the hardware underneath to run cooler, last longer, and stay full speed with no CPU modes and no tinkering.
-
-**Full speed. Zero tinkering.**
-
-Runs on the **TrimUI Brick**, **Brick Pro**, **Smart Pro**, **Anbernic H700 handhelds** (RG35XX, RG40XX, RG34XX, RG CubeXX, RG28XX and RG SP families), and the **Miyoo Mini family**.
+MinUI Zero is a fork of [MinUI](https://github.com/shauninman/MinUI) for handheld retro gaming. It keeps the simple launcher and tunes CPU speed around each game's frame timing. The TrimUI Brick is the main target for battery and performance tuning. Zero also runs on other TrimUI models, the Miyoo Mini family, and Anbernic H700 handhelds.
 
 <p>
-  <img src="docs/img/brickpro-menu.png" width="275" alt="Main menu" />
-  <img src="docs/img/brickpro-optimize-cpu.png" width="275" alt="Optimize CPU: per-chip undervolting" />
-  <img src="docs/img/brickpro-ingame-menu-v2.png" width="275" alt="In-game menu" />
-  <br>
-  <em>Screenshots from TrimUI Brick Pro.</em>
-  <br>
-  <br>
+  <img src="docs/img/brickpro-menu.png" width="275" alt="MinUI Zero main menu" />
+  <img src="docs/img/brickpro-focus-mode.png" width="275" alt="Focus mode showing a selected list" />
+  <img src="docs/img/brickpro-ingame-menu-v2.png" width="275" alt="MinUI Zero in-game menu" />
 </p>
-
-## Why Zero
-
-Our handhelds have more power than most retro games need. Zero uses only what the game asks for.
-
-* **Tuned per game**: the lowest clock that holds full speed (60 fps), no CPU setting to pick
-* **Cooler, longer battery**: no wasted CPU or GPU work
-* **Fast**: boots in seconds, games launch almost instantly
-* **Instant menu**: drawn in software, so it's snappy and the GPU sleeps while you browse
-* **Optimize CPU**: finds your chip's lowest safe voltage (TrimUI, opt-in)
-* **Deep sleep**: near-zero draw, instant resume (TrimUI, Anbernic)
-* **Smooth**: even scrolling and clean audio, even under load
-* **Stock bugs fixed**: hot NES settings, crackling audio, hanging quit menus
-* **Hard to break**: bad ROMs exit cleanly, saves are crash-safe
-* **Night brightness**: steps darker than the backlight's minimum: seven on TrimUI, four on Miyoo Mini Plus and Anbernic
-* **Focus mode**: open the handheld to a list you choose, with Favorites always available
-* **Still MinUI**: no stores, themes, or LED light shows
-
-*Nothing to configure. Just play.*
-
-[Decisions](docs/DECISIONS.md) · [NextUI Comparison](docs/nextui-comparison.md) · [Benchmarks](docs/bench/README.md)
-
-## Consoles
-
-**Ready to play:** Game Boy Color, Game Boy Advance, NES, SNES, Sega Genesis, PlayStation.
-
-**Also aboard, dormant:** Game Boy, mGBA, Super Game Boy, Game Gear, Master System, TurboGrafx-16, Virtual Boy, PICO-8. Create the matching Roms folder (e.g. "Virtual Boy (VB)") and the system appears, tuned core already installed.
-
-**More systems:** Zero runs standard MinUI emulator paks, so you can add systems it doesn't ship. NextUI's [extras zip](https://github.com/LoveRetro/NextUI/releases/latest) has about 20 more (Atari, Lynx, Neo Geo Pocket, ColecoVision, MSX, Commodore and others).
-
-1. Copy the zip's `Emus/tg5040/` folder onto your card. Zero keeps its own tuned versions of the systems it already ships, so only the new ones are added.
-2. Make a Roms folder whose name ends in the pak's tag, e.g. `Roms/Atari 2600 (A2600)/`. Some systems need a BIOS in `Bios/<TAG>/`.
-3. Exit a game or reboot, and the new system appears.
-
-We don't build or tune these cores ourselves, but Zero's governor still runs them at the lowest clock that holds full speed.
 
 ## Download and install
 
-[The latest release](https://github.com/Zero-Labs-CFW/MinUI-Zero/releases/latest) carries a TrimUI zip, a Miyoo zip, and an Anbernic image plus an Anbernic zip. A card serves its whole family, and no card crosses families.
+Back up your card before starting, especially `Roms/`, `Bios/`, `Saves/`, and the hidden `.userdata/` folder. Use the download for your device family. [Original MinUI Zero releases](https://github.com/Zero-Labs-CFW/MinUI-Zero/releases/latest)
 
-| Device | Download | Install |
-|---|---|---|
-| TrimUI Brick / Brick Pro / Smart Pro | `MinUI-Zero-trimui-*.zip` | copy onto the card |
-| Miyoo Mini / Plus / Flip | `MinUI-Zero-miyoo-*.zip` | copy onto the card |
-| Anbernic RG35XX Plus / 2024 / H / Pro / SP, RG40XX H / V, RG34XX / SP, RG SP, RG CubeXX, RG28XX | `MinUI-Zero-anbernic-h700-*.img.xz` to install, `MinUI-Zero-anbernic-h700-*-update.zip` to update | flash the card once, then copy onto the card |
-
-**Install with [RetroSD](https://mode16.com/retrosd/) (Mac only):** flash or set up a card for any of these devices in a few clicks, and it checks the download first.
-
-**TrimUI and Miyoo** ride along with the stock firmware, nothing is erased: unzip onto a blank FAT32 card, or drop `MinUI.zip` on the card root to update. On TrimUI, Zero also changes two boot settings on the device, which make it start about 3 to 4 seconds sooner: a quiet boot log and no wait for factory key programming. They stay if you remove Zero, and they're harmless on stock. To undo them, put `restore-boot-env.txt` on the card root and boot once. Doing that before the first boot keeps them from ever being set, and `enable-zero-kernel.txt` turns them back on. On TrimUI, Zero also runs its own kernel: see [TrimUI kernel](#trimui-kernel).
-
-**Anbernic** *is* the operating system: flash the `.img.xz` with [RetroSD](https://mode16.com/retrosd/) (Mac only), Raspberry Pi Imager, balenaEtcher, or `dd`, which erases the card. One image serves every board: on first boot, pick your model and hold START (a dark screen moves on to the next screen type by itself). The image tries one screen type at a time and restarts between them, so on some models the list takes several minutes to appear. Leave it alone while you wait: pressing a button restarts the wait. To update later, drop the Anbernic zip on the card root, as downloaded or renamed to `MinUI.zip`, and restart; a few rare changes still need a reflash, and the update says so.
-
-**Fast boot (RG35XX Plus and H)**: on these two models, Zero sets up its own boot loader by itself during a normal start, and the starts after that use it. There's nothing to turn on. From kernel start to the menu it takes about 2.8 s. If a start with it ever fails, the device goes back to the stock boot by itself. To turn it off, put `fast-boot-off.txt` on the card root and boot once; the stock boot is back from the next start. Delete the file to turn it back on; it's set up again over the next two starts. Other Anbernic models keep the stock boot.
-
-### TrimUI kernel
-
-On the Brick, Brick Pro and Smart Pro, Zero starts its own Linux kernel, so the menu comes up about 2.5 to 3 seconds sooner. TrimUI's own system stays installed and unchanged, and takes over by itself if Zero's kernel ever fails to reach the menu.
-
-* **Turn it off**: put `restore-boot-env.txt` on the card root and boot once. Do this before you switch to another firmware.
-* **Turn it back on**: put `enable-zero-kernel.txt` on the card root and boot once.
-* **Source**: [zero-kernel-source](https://github.com/Zero-Labs-CFW/zero-kernel-source) (GPL-2.0), with patches from [plastron](https://github.com/ericreinsmidt/plastron) by Eric Reinsmidt.
-
-How it works, what it changes and how it recovers: [TrimUI kernel details](docs/trimui-kernel.md).
-
-## Settings
-
-Press **SELECT + START** from any launcher screen to open Settings. With Focus off, Settings is also on the RG28XX main menu. Each row shows its current value and a description. You can also set options from a computer by creating or deleting the corresponding files. Files at the card root work with or without a `.txt` extension.
-
-| Row | Values | What it does | File |
-|---|---|---|---|
-| Brightness | Night levels through 10 | use Left or Right to adjust the screen immediately | |
-| Recents | On / Off | Recently Played on the main menu; Off also stops recording plays | `no-recents` = Off |
-| Lists | On / Off | show Favorites and named lists on the main menu | `no-lists` = Off |
-| Lists Lock | Unlocked / Locked | hide the Y Lists hint and disable list editing with Y | `lock-lists` = Locked |
-| Focus | Off / On | show the selected list on the main menu once it contains an available item | `focus` = On |
-| Focus List | Favorites or a named list | choose which list Focus shows | `focus-list.txt` |
-| Media Icons | All / Lists / None | show game, movie, and music icons in all folders, only in Favorites, named lists, Focus and Recents, or nowhere | `media-icons.txt` (default: Lists) |
-| Menu Hints | On / Off | show navigation hints in the launcher, Lists editor, game menu, and media player; Off makes room for another list row | `no-hints` = Off |
-| Deep Sleep | On / Off | suspend to RAM when idle (TrimUI, Anbernic); Off sleeps like stock | `.userdata/shared/disable-deep-sleep` = Off |
-| Optimize CPU | Stock / Optimized | per-chip undervolting; A runs or manages it (TrimUI) | |
-| WiFi | On / Off | shown once `wifi.txt` exists; on TrimUI, On also starts SSH on port 2022 (key only, see `authorized_keys`) | `wifi.txt` (renamed `wifi.txt.off` when Off) |
-| Date & Time | | A opens the clock setter, which also owns the menu clock | `.userdata/shared/show-clock` = clock on the menu |
-
-**Files only** (no Settings row)
-
-| File | Effect |
+| Device | Download |
 |---|---|
-| `wifi.txt` | one network per line as `SSID:password`; the password is yours to type |
-| `timezone` | an IANA name like `America/New_York`, for the clock and DST (TrimUI) |
-| `devmode` | stays awake and starts SSH; for development, costs idle battery |
-| `restore-boot-env.txt` | puts the TrimUI boot settings and kernel back to stock and keeps Zero from setting them again on that device, until `enable-zero-kernel.txt`; removed once done (TrimUI) |
-| `enable-zero-kernel.txt` | turns the TrimUI boot settings and kernel back on after `restore-boot-env.txt`; removed once done (TrimUI) |
-| `fast-boot-off.txt` | turns fast boot off and puts the stock boot back; delete it to turn fast boot back on (RG35XX Plus and H) |
-| `authorized_keys` | your SSH public key; SSH accepts only this key, never a password (TrimUI keeps it in `.userdata/shared/`) |
-| `.userdata/shared/enable-simple-mode` | disables launcher Settings and replaces Options with Reset in the game menu |
+| TrimUI Brick, Brick Pro, Smart Pro | `MinUI-Zero-trimui-*.zip` |
+| Miyoo Mini, Mini Plus, Mini Flip | `MinUI-Zero-miyoo-*.zip` |
+| Anbernic H700 models listed below | Anbernic `.img.xz` for a fresh install and `*-update.zip` for updates |
+| Anbernic RG28XX already running BaseOS | A separate RG28XX BaseOS frontend ZIP is required. See [BaseOS setup](#anbernic-rg28xx-with-baseos). |
 
-### Five Game Handheld
+### TrimUI and Miyoo
 
-The [Retro Game Corps "Five Game Handheld"](https://retrogamecorps.com/2025/10/24/minui-starter-guide/#Five) ([video](https://www.youtube.com/watch?v=t2rMB5z9dQw)) idea, a handheld with just a few games on it so you actually play them, takes three settings in Zero, with no files to move:
+1. Use a microSD card formatted as FAT32 with an MBR partition table.
+2. Extract the downloaded release ZIP and copy its contents directly to the card root, including any hidden folders. Keep the inner `MinUI.zip` zipped. The card should have `MinUI.zip` beside `trimui/` on TrimUI or the `miyoo*` boot folders on Miyoo.
+3. Add games to `Roms/` and any required BIOS files to `Bios/`. Safely eject the card, insert it, and power on. Let the first-boot installer finish.
+4. To update, extract the new release and copy its inner `MinUI.zip` to the card root. Restart the handheld to install it.
 
-1. Highlight a game and press **Y** to open Lists. Press **A** to toggle membership in Favorites.
-2. Press **SELECT + START** to open Settings, set **Focus List** to Favorites, and turn **Focus** on.
-3. Turn Recents off for a shorter menu.
+The Mini Plus has been tested on hardware. The original Mini and the Mini Flip are less tested. This build supports the **Mini Flip** model family. The separately named **Miyoo Flip** requires a different build.
 
-Add other list names to `lists.txt` at the card root, one per line, up to 31 additional lists. Lines beginning with
-`#` are comments. Names can contain spaces. Favorites is available even without this file
-and existing Favorites carry over. Press **Y** to edit membership, then choose a list in
-**Settings → Focus List**. Turn Focus off to return to the full library.
+TrimUI builds include Zero’s Linux kernel. Before switching to another firmware, put `restore-boot-env.txt` at the card root and boot once to restore the stock boot settings. To enable the Zero kernel again, use `enable-zero-kernel.txt`. [TrimUI kernel details](docs/trimui-kernel.md) · [Kernel source](https://github.com/Zero-Labs-CFW/zero-kernel-source)
 
-The Lists editor shows the item's artwork when available. A checkmark marks each list
-that contains the item. By default, Favorites, named lists, Focus, and Recents use
-icons for games, movies, and music. Change where they appear under **Settings → Media Icons**.
+### Anbernic H700 standalone
 
-<p>
-  <img src="docs/img/brickpro-focus-mode.png" width="275" alt="Focus: the main menu is only your favorites" />
-  <img src="docs/img/brickpro-focus-boxart.png" width="275" alt="Focus with box art" />
-</p>
+The standalone image includes an operating system. It covers the RG35XX Plus, RG35XX 2024, RG35XX H, Pro and SP, RG40XX H and V, RG34XX and RG34XX SP, RG SP, RG CubeXX, and RG28XX. The RG35XX Plus and H have the most on-device testing on this image, including suspend to RAM. The universal image is a beta.
 
-*__Optional artwork__ appears in the lower-right corner when you select a game. Put a PNG or JPEG in a `.res` folder beside the ROM, using the full ROM filename plus the image extension. For example, `Roms/2) Game Boy Advance (GBA)/.res/Advance Wars.gba.png` goes with `Advance Wars.gba`. The launcher scales larger images to fit.*
+1. Write the Anbernic `.img.xz` to your microSD card using a tool such as Raspberry Pi Imager. **Flashing erases the selected card.** If your tool requires an uncompressed image, extract the `.xz` first.
+2. Insert the card in **TF1** and power on. Wait for the model picker. If the screen is dark or garbled, leave it to cycle through the screen types. The list can take several minutes to appear. Pressing a button restarts the wait.
+3. Select your exact model and hold **START**. Allow any setup restart to finish and confirm the screen if prompted.
+4. Shut down and put your games and BIOS files on the card's visible data partition. Use its `Roms/` and `Bios/` folders.
 
-## Devices
+To update an existing standalone installation, copy the Anbernic update ZIP to the root of the visible data partition as `MinUI.zip`, keep it zipped, and restart. If the updater asks for a newer base system, back up your data and flash the new image. Check the release notes for versions that require a fresh flash.
 
-* **TrimUI (Brick, Brick Pro, Smart Pro)**: the primary platform, where Zero is tuned and measured, on its own kernel with stock as the fallback.
-* **Anbernic H700 boards**: Zero *is* the OS, so it boots straight to the launcher and idles with nothing else running. Newer and less proven: six of fifteen systems are launch-tested. The RG35XX Plus and H are verified on hardware; every other board is untested. Deep sleep is on for the Plus and H only, and the RG40XX H/V sticks and lights don't work yet.
-* **Miyoo Mini family**: same launcher and governor, cores rebuilt for ARMv7. The Plus is verified; the Mini and Flip are untested on hardware. The tuning gains don't transfer here (the CPU is a small share of this SoC's power), and deep sleep is impossible (the vendor kernel has no suspend).
+On the standalone RG35XX Plus and H, Zero configures its fast boot loader automatically and falls back to stock if startup fails. To restore stock boot, put `fast-boot-off.txt` on the card root and boot once. Remove the file to re-enable fast boot.
 
-Running Zero on an untested model? A [device report](https://github.com/Zero-Labs-CFW/MinUI-Zero/issues/new?template=device-report.yml) helps, good or bad. Bugs and questions go in [Issues](https://github.com/Zero-Labs-CFW/MinUI-Zero/issues) too. Pull requests aren't accepted; open an issue instead.
+### Anbernic RG28XX with BaseOS
 
-## Disclaimer
+This development frontend was built for **RG28XX with BaseOS 1.4.0**. It requires a separate RG28XX BaseOS frontend ZIP. The standard Anbernic release assets are for the standalone installation. The BaseOS frontend ZIP is currently a development artifact and has no public release download.
 
-MinUI Zero is unofficial personal firmware, provided as-is without warranty. Custom firmware can cause data loss or failed boots; back up your card before installing. Use at your own risk.
+1. If the RG28XX already has BaseOS 1.4.0, open the visible `BASEOS` volume on its TF1 card. For a new BaseOS card, download `baseos-rg28xx-1.4.0.img.zip`, extract the `.img`, and flash it to TF1. Start the device once to let BaseOS expand the card. At **ADD FRONTEND TO SD CARD**, power off and open the visible `BASEOS` volume on your computer. [BaseOS 1.4.0 release](https://github.com/pvaibhav/BaseOS/releases/tag/v1.4.0) · [BaseOS installation guide](https://github.com/pvaibhav/BaseOS/wiki/BaseOS-Install-Guide)
+2. Extract the **RG28XX BaseOS frontend ZIP** on your computer. Copy its contents to the root of the `BASEOS` volume, including the hidden `.system/` folder. The volume should contain `baseos.conf` and `System/launch_frontend.sh`. If you previously installed a custom `System/frontend` binary, back it up and move it off the card so BaseOS uses the launch script.
+3. Copy games into `Roms/`, eject the card, insert it in TF1 with TF2 empty, and power on. On the RG28XX, tap **M** to return to the launcher. For libretro games, hold **M** for at least half a second and release it to open the in-game menu.
 
-## Credits
+On Linux or macOS you can run the installer from this checkout with your mounted `BASEOS` volume and the frontend ZIP.
 
-Built on [MinUI](https://github.com/shauninman/MinUI) by Shaun Inman. Deep sleep from [zhaofengli](https://github.com/zhaofengli/MinUI); techniques from [MyMinUI](https://github.com/Turro75/MyMinUI) and [NextUI](https://github.com/LoveRetro/NextUI); dynamic rate control from [RetroArch](https://github.com/libretro/RetroArch); the power-off haptic cue from [SpruceOS](https://github.com/spruceUI/spruceOS); the Anbernic hardware layer from [muOS](https://muos.dev). The TrimUI kernel builds on [plastron](https://github.com/ericreinsmidt/plastron) by Eric Reinsmidt (patches and build method) and Allwinner's A133 Linux 4.9; its GPL source is in [zero-kernel-source](https://github.com/Zero-Labs-CFW/zero-kernel-source). An independent fork, not affiliated with or endorsed by any of them. See [`LICENSE.md`](LICENSE.md) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+```sh
+sh tools/install-rg28xx-baseos.sh "/path/to/BASEOS" "/path/to/RG28XX-BaseOS-frontend.zip"
+```
+
+To update the BaseOS frontend, install the newer frontend ZIP the same way. BaseOS itself has a separate `.bosupd` update process. If Zero fails to start, check `baseos-boot.log` and `.userdata/h700/logs/baseos-frontend.log` on the card.
+
+## Add games and PICO-8 carts
+
+Use the existing folders under `Roms/` for Game Boy Color, Game Boy Advance, NES, SNES, Sega Genesis, and PlayStation. You can change the display name of a folder as long as its tag stays at the end. For example, `Roms/Nintendo (FC)/` uses the `FC` emulator pak. Put BIOS files in `Bios/<TAG>/`, such as `Bios/PS/psxonpsp660.bin` for PlayStation. Games and BIOS files are supplied by the owner.
+
+The builds also include paks for Game Boy (`GB`), mGBA (`MGBA`), Super Game Boy (`SGB`), Game Gear (`GG`), Master System (`SMS`), TurboGrafx-16 (`PCE`), and Virtual Boy (`VB`). Create a tagged folder for each system you want. For additional emulators, install a compatible pak under `Emus/tg5040/`, `Emus/miyoomini/`, or `Emus/h700/` for your device. [Pak guide](PAKS.md)
+
+### PICO-8 with fake-08
+
+Create `Roms/Pico-8 (P8)/` on the card and put `.p8` or `.p8.png` carts in it. Select a cart in the launcher. The bundled fake-08 emulator requires no purchase or extra runtime.
+
+### Native PICO-8 on RG28XX with BaseOS
+
+Use a BaseOS frontend ZIP that includes the native PICO-8 bridge. Purchase PICO-8 and extract the **Raspberry Pi** download from your account. [Lexaloffle PICO-8](https://www.lexaloffle.com/pico-8.php)
+
+1. Copy `pico8_64` and `pico8.dat` from that download into `Bios/P8/` on the card.
+2. Copy `.system/h700/runtime/zero-loader.exe` from the installed frontend into the same `Bios/P8/` folder. This loader comes from the frontend ZIP.
+3. Place local carts in `Roms/Pico-8 (P8)/` and launch one from the menu. The RG28XX pak selects native PICO-8 when it finds the bridge launcher, loader, and runtime files.
+
+You can also pass the extracted Raspberry Pi PICO-8 folder as the third argument to `tools/install-rg28xx-baseos.sh`. Native saves and configuration are stored under `Saves/P8/native/`. Tap **M** to return to MinUI. This setup launches local cartridges.
+
+## Launcher settings and media
+
+- Press **SELECT + START** in the launcher to open Settings. Adjust brightness with **Left/Right**. The RG28XX also shows a Settings entry on the main menu when Focus is off.
+- Highlight a game and press **Y** to edit its lists. Press **A** to toggle membership. Add custom lists in `lists.txt` at the card root, one name per line. Favorites is always available.
+- To make a small library the home screen, choose **Settings → Focus List**, select a list with at least one available item, and turn **Focus** on. Turn **Recents** off to stop recording plays and hide Recently Played.
+- **Lists Lock** prevents list editing. **Menu Hints** controls whether button hints take up a row. **Media Icons** controls where the launcher shows icons for games, movies, and music.
+- For optional artwork, put a PNG or JPEG in a `.res/` folder beside the game. Use the full game filename as the base, such as `.res/Example.gba.png`.
+- The optional H700 Media Player opens MP4 movies from `Roms/Movies (MEDIA)/` and music albums from `Roms/Music (MEDIA)/`. The RG28XX BaseOS development frontend includes the player in its media-enabled packages. [Media setup and controls](PAKS.md#native-media-player-for-h700)
+
+**Optimize CPU** is an optional per-chip undervolting tool on TrimUI. The original Brick can power down its GPU while browsing the menu. Suspend to RAM is available on supported TrimUI devices and the standalone Anbernic RG35XX Plus and H. Battery and thermal measurements are device-specific. [Benchmarks](docs/bench/README.md) · [Design decisions](docs/DECISIONS.md)
+
+On a supported device running standalone Zero, create `wifi.txt` at the card root with one `SSID:password` per line to configure Wi-Fi. Use `wifi.txt.example` from the release as a template. Keep that file private. If you started from BaseOS, use BaseOS's network settings. [BaseOS configuration](https://github.com/pvaibhav/BaseOS#settings)
+
+## Support and credits
+
+Share bugs and device reports in [GitHub Issues](https://github.com/Zero-Labs-CFW/MinUI-Zero/issues). Include the handheld model, build version, install method, and steps to reproduce. Review logs for personal information before attaching them.
+
+Built on Shaun Inman's MinUI, with contributions and techniques from zhaofengli's MinUI, MyMinUI, NextUI, RetroArch, spruceOS, and muOS. Thanks to BaseOS for the frontend interface on Anbernic. MinUI Zero is independently maintained and provided as-is. [License](LICENSE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)

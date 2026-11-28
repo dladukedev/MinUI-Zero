@@ -37,11 +37,12 @@ static struct {
     struct { uint32_t dwords[16]; } lraw;
     struct { int yoffset, yres, activate; } vinfo;
     int ion_fds[2], dispfd, fdfb, use_disp, page, width, height;
-    int game_x, game_y, game_w, game_h, last_present_ui, scrub_pages, pages;
+    int game_x, game_y, game_w, game_h, last_present_ui, scrub_pages, pages, fb_first_flip;
     size_t page_bytes; void *ionmmap[2]; unsigned char *fbmmap;
     SDL_Surface *screen; void *blit;
 } vid;
 static int disp_shown = -1, disp_backdrop_on, disp_warm = 1, h700_rotate;
+static int full_frame_present;
 static unsigned disp_commit_irq, calls, fail_call, receipts;
 static int ioctl(int fd, unsigned cmd, void *arg) {
     (void)fd; (void)cmd; (void)arg; return ++calls == fail_call ? -1 : 0;
@@ -56,6 +57,7 @@ static void h700_rot_copy(uint16_t *a, int b, int c, int d, int e, int f, int g,
                           void *i, int j, int k) { (void)a;(void)b;(void)c;(void)d;(void)e;
     (void)f;(void)g;(void)h;(void)i;(void)j;(void)k; }
 static void fb_blit565(int page) { (void)page; }
+static void fb_night_shade(void) {}
 static int usleep(unsigned value) { (void)value; return 0; }
 static void first_frame_mark(void) { ++receipts; }
 '''

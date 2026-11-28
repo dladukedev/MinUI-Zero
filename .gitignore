@@ -67,3 +67,14 @@ workspace/tg5040/zerokernel/payload/
 
 # Python bytecode from running tools/ tests: an untracked cache marks a release build -dirty
 __pycache__/
+
+# Local credentials, account configuration and owner-supplied PICO-8 runtime.
+/.aws/
+.env
+.env.*
+!.env.example
+wifi.txt
+wifi.txt.off
+authorized_keys
+pico8_64
+pico8.dat

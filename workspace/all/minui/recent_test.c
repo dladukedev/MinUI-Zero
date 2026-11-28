@@ -36,7 +36,6 @@ enum { BTN_A=1, BTN_B=2, BTN_Y=4, BTN_RESUME=8, BTN_UP=16, BTN_DOWN=32,
 	BTN_LEFT=64, BTN_RIGHT=128, BTN_L1=256, BTN_R1=512, BTN_MENU=2048 };
 static int pressed, released, opened, show_version, show_clear, dirty, show_setting, simple_mode;
 static int lists_locked, edited_lists, quit;
-static int row_count = MAIN_ROW_COUNT;
 static void* screen;
 static int hdmi;
 static int GetHDMI(void) { return hdmi; }

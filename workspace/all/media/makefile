@@ -11,6 +11,7 @@ CFLAGS += $(ARCH) -O3 -Wall
 LDLIBS += $(LIBS) -L$(PREFIX)/lib -lmsettings -ldl -lpthread -lm -lz
 LDLIBS += -lSDL2 -lSDL2_image -lSDL2_ttf
 LDLIBS += -L$(MPV_SDK)/runtime -Wl,--allow-shlib-undefined -l:libmpv.so.2
+LDLIBS += -Wl,--dynamic-list=alsa.exports
 
 SOURCE = media.c ../common/utils.c ../common/api.c ../common/scaler.c ../../h700/platform/platform.c
 PAK = build/h700/Emus/h700/MEDIA.pak
